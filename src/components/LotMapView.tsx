@@ -1,0 +1,1032 @@
+import { useEffect, useMemo, useRef, useState } from 'react';
+import * as maplibregl from 'maplibre-gl';
+import {
+  Calculator,
+  ChevronRight,
+  Compass,
+  Crosshair,
+  Eye,
+  EyeOff,
+  Layers,
+  LocateFixed,
+  MapPin,
+  PanelLeftClose,
+  PanelLeftOpen,
+  Search,
+  X,
+} from 'lucide-react';
+import type {
+  Cluster,
+  CustomLayer,
+  HouseType,
+  Lot,
+  LotStatus,
+  Project,
+} from '../types/domain';
+import {
+  ensureClosedRing,
+  FALLBACK_LOCATION,
+  formatArea,
+  formatCompactIDR,
+  formatIDR,
+  LAYER_CATEGORY_META,
+  LOT_STATUS_META,
+} from '../lib/formatters';
+import {
+  buildArchitecturalGrid,
+  buildLocalBaseStyle,
+  clearCustomMapLayers,
+  ensureMaplibreWorker,
+  renderOsmBrightLayer,
+  renderOsmBrightMvtLayers,
+  type LocalBasemapMode,
+  type SimpleGeoJsonCollection,
+} from '../lib/osmBrightStyle';
+import { SafeImage } from './SafeImage';
+
+ensureMaplibreWorker();
+
+interface LotMapViewProps {
+  projects: Project[];
+  clusters: Cluster[];
+  houseTypes: HouseType[];
+  lots: Lot[];
+  customLayers: CustomLayer[];
+  activeProjectId: string;
+  onChangeProject: (projectId: string) => void;
+  selectedLotId: string | null;
+  onSelectLot: (lotId: string | null) => void;
+  onSimulateKpr: (lot: Lot) => void;
+  onBookLot: (lot: Lot) => void;
+  onToggleLayerVisibility: (layerId: string, visible: boolean) => void;
+  mvtEnabled?: boolean;
+  tileRevision?: number;
+}
+
+interface LocationState {
+  lat: number;
+  lng: number;
+  source: 'geolocation' | 'fallback';
+  label: string;
+}
+
+export function LotMapView({
+  projects,
+  clusters,
+  houseTypes,
+  lots,
+  customLayers,
+  activeProjectId,
+  onChangeProject,
+  selectedLotId,
+  onSelectLot,
+  onSimulateKpr,
+  onBookLot,
+  onToggleLayerVisibility,
+  mvtEnabled = false,
+  tileRevision = 0,
+}: LotMapViewProps) {
+  const mapContainerRef = useRef<HTMLDivElement | null>(null);
+  const mapRef = useRef<maplibregl.Map | null>(null);
+  const styleLoadedRef = useRef(false);
+  const labelMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const locationMarkerRef = useRef<maplibregl.Marker | null>(null);
+  const hasAttemptedGeoRef = useRef(false);
+  const initialSelectedLotRef = useRef(selectedLotId);
+
+  const [mapReady, setMapReady] = useState(false);
+  const [styleRevision, setStyleRevision] = useState(0);
+  const [basemapMode, setBasemapMode] = useState<LocalBasemapMode>('osm_bright');
+  const [showLabels, setShowLabels] = useState(true);
+  const [isListOpen, setIsListOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true,
+  );
+  const [showLayerMenu, setShowLayerMenu] = useState(false);
+  const [statusFilter, setStatusFilter] = useState<'all' | LotStatus>('all');
+  const [clusterFilter, setClusterFilter] = useState<string>('all');
+  const [searchCode, setSearchCode] = useState('');
+  const [visitorLocation, setVisitorLocation] = useState<LocationState>({
+    lat: FALLBACK_LOCATION.lat,
+    lng: FALLBACK_LOCATION.lng,
+    source: 'fallback',
+    label: FALLBACK_LOCATION.label,
+  });
+  const [locating, setLocating] = useState(false);
+  const [hoveredLot, setHoveredLot] = useState<{
+    code: string;
+    status: LotStatus;
+    price: number;
+    x: number;
+    y: number;
+  } | null>(null);
+
+  const activeProject = useMemo(
+    () => projects.find((p) => p.id === activeProjectId) ?? projects[0],
+    [projects, activeProjectId],
+  );
+
+  const projectClusters = useMemo(
+    () => clusters.filter((c) => c.projectId === activeProject?.id),
+    [clusters, activeProject],
+  );
+
+  const projectLots = useMemo(
+    () => lots.filter((l) => l.projectId === activeProject?.id),
+    [lots, activeProject],
+  );
+
+  const filteredLots = useMemo(() => {
+    const q = searchCode.trim().toLowerCase();
+    return projectLots.filter((l) => {
+      if (statusFilter !== 'all' && l.status !== statusFilter) return false;
+      if (clusterFilter !== 'all' && l.clusterId !== clusterFilter) return false;
+      if (q && !l.code.toLowerCase().includes(q) && !l.block.toLowerCase().includes(q)) return false;
+      return true;
+    });
+  }, [projectLots, statusFilter, clusterFilter, searchCode]);
+
+  const projectLayers = useMemo(
+    () =>
+      customLayers
+        .filter((ly) => ly.isGlobal || ly.projectId === activeProject?.id)
+        .sort((a, b) => a.zIndex - b.zIndex),
+    [customLayers, activeProject],
+  );
+
+  const selectedLot = useMemo(
+    () => lots.find((l) => l.id === selectedLotId) ?? null,
+    [lots, selectedLotId],
+  );
+
+  const selectedHouseType = useMemo(
+    () => (selectedLot ? houseTypes.find((h) => h.id === selectedLot.houseTypeId) : undefined),
+    [houseTypes, selectedLot],
+  );
+
+  const selectedCluster = useMemo(
+    () => (selectedLot ? clusters.find((c) => c.id === selectedLot.clusterId) : undefined),
+    [clusters, selectedLot],
+  );
+
+  const kpis = useMemo(() => {
+    const total = projectLots.length;
+    const available = projectLots.filter((l) => l.status === 'available').length;
+    const booked = projectLots.filter((l) => l.status === 'booked').length;
+    const sold = projectLots.filter((l) => l.status === 'sold').length;
+    return { total, available, booked, sold };
+  }, [projectLots]);
+
+  const selectLotRef = useRef(onSelectLot);
+  selectLotRef.current = onSelectLot;
+
+  const flyToLocation = (lng: number, lat: number, zoom = 15.5) => {
+    mapRef.current?.flyTo({ center: [lng, lat], zoom, duration: 600 });
+  };
+
+  const requestVisitorLocation = (flyAfter = true) => {
+    if (typeof navigator === 'undefined' || !navigator.geolocation) {
+      const fb: LocationState = {
+        lat: FALLBACK_LOCATION.lat,
+        lng: FALLBACK_LOCATION.lng,
+        source: 'fallback',
+        label: FALLBACK_LOCATION.label,
+      };
+      setVisitorLocation(fb);
+      if (flyAfter) flyToLocation(fb.lng, fb.lat, FALLBACK_LOCATION.zoom);
+      return;
+    }
+
+    setLocating(true);
+    navigator.geolocation.getCurrentPosition(
+      (pos) => {
+        const next: LocationState = {
+          lat: Number(pos.coords.latitude.toFixed(6)),
+          lng: Number(pos.coords.longitude.toFixed(6)),
+          source: 'geolocation',
+          label: `Lokasi Anda (${pos.coords.latitude.toFixed(4)}, ${pos.coords.longitude.toFixed(4)})`,
+        };
+        setVisitorLocation(next);
+        setLocating(false);
+        if (flyAfter) flyToLocation(next.lng, next.lat, 15.5);
+      },
+      () => {
+        const fb: LocationState = {
+          lat: FALLBACK_LOCATION.lat,
+          lng: FALLBACK_LOCATION.lng,
+          source: 'fallback',
+          label: FALLBACK_LOCATION.label,
+        };
+        setVisitorLocation(fb);
+        setLocating(false);
+        if (flyAfter) flyToLocation(fb.lng, fb.lat, FALLBACK_LOCATION.zoom);
+      },
+      { enableHighAccuracy: false, timeout: 4500, maximumAge: 60_000 },
+    );
+  };
+
+  // Reset cluster filter when switching project
+  useEffect(() => {
+    setClusterFilter('all');
+    setSearchCode('');
+  }, [activeProjectId]);
+
+  // Initialize MapLibre GL map (local OSM Bright or Siteplan grid only)
+  useEffect(() => {
+    if (!mapContainerRef.current) return;
+    let cancelled = false;
+    styleLoadedRef.current = false;
+    setMapReady(false);
+
+    const initLot = initialSelectedLotRef.current
+      ? lots.find((l) => l.id === initialSelectedLotRef.current)
+      : undefined;
+    const initDefaultCluster = activeProject
+      ? clusters.find((c) => c.projectId === activeProject.id && c.isDefault)
+      : undefined;
+    const startCenter: [number, number] = initLot
+      ? [initLot.centroidLng, initLot.centroidLat]
+      : initDefaultCluster
+        ? [initDefaultCluster.centerLng, initDefaultCluster.centerLat]
+        : activeProject
+          ? [activeProject.centerLng, activeProject.centerLat]
+          : [FALLBACK_LOCATION.lng, FALLBACK_LOCATION.lat];
+    const startZoom = initLot
+      ? 18.2
+      : initDefaultCluster
+        ? initDefaultCluster.defaultZoom
+        : activeProject?.defaultZoom ?? FALLBACK_LOCATION.zoom;
+
+    const map = new maplibregl.Map({
+      container: mapContainerRef.current,
+      style: buildLocalBaseStyle(basemapMode),
+      center: startCenter,
+      zoom: startZoom,
+      maxZoom: 21,
+      minZoom: 4,
+      attributionControl: false,
+    });
+
+    map.addControl(new maplibregl.NavigationControl({ showCompass: true }), 'bottom-right');
+
+    const markReady = () => {
+      if (cancelled) return;
+      styleLoadedRef.current = true;
+      setMapReady(true);
+      setStyleRevision((r) => r + 1);
+    };
+
+    map.on('load', markReady);
+    map.on('style.load', markReady);
+
+    mapRef.current = map;
+    return () => {
+      cancelled = true;
+      styleLoadedRef.current = false;
+      setMapReady(false);
+      labelMarkersRef.current.forEach((m) => m.remove());
+      labelMarkersRef.current = [];
+      locationMarkerRef.current?.remove();
+      locationMarkerRef.current = null;
+      map.remove();
+      mapRef.current = null;
+    };
+  }, [basemapMode]);
+
+  // Keep default map focus on the project/default cluster; fetch visitor GPS silently only for the reference dot
+  useEffect(() => {
+    if (!mapReady || hasAttemptedGeoRef.current) return;
+    hasAttemptedGeoRef.current = true;
+    requestVisitorLocation(false);
+  }, [mapReady]);
+
+  // Render subtle reference marker for visitor location or fallback coordinate
+  useEffect(() => {
+    const map = mapRef.current;
+    locationMarkerRef.current?.remove();
+    locationMarkerRef.current = null;
+    if (!map || !mapReady) return;
+
+    const el = document.createElement('div');
+    el.title = visitorLocation.label;
+    el.className =
+      visitorLocation.source === 'geolocation'
+        ? 'w-3.5 h-3.5 rounded-full bg-[#2563EB] border-2 border-white shadow-md'
+        : 'w-3.5 h-3.5 rounded-full bg-[#475569] border-2 border-white shadow-md';
+
+    locationMarkerRef.current = new maplibregl.Marker({ element: el, anchor: 'center' })
+      .setLngLat([visitorLocation.lng, visitorLocation.lat])
+      .addTo(map);
+
+    return () => {
+      locationMarkerRef.current?.remove();
+      locationMarkerRef.current = null;
+    };
+  }, [mapReady, visitorLocation, basemapMode]);
+
+  // Render local OSM Bright layers, optional architectural grid, cluster boundaries, and kavling polygons
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!map || !mapReady || !activeProject || !styleLoadedRef.current) return;
+
+    const removeIfExists = (id: string) => {
+      try {
+        if (map.getLayer(id)) map.removeLayer(id);
+      } catch {
+        // style torn down
+      }
+    };
+    const removeSourceIfExists = (id: string) => {
+      try {
+        if (map.getSource(id)) map.removeSource(id);
+      } catch {
+        // style torn down
+      }
+    };
+
+    const listeners = {
+      click: (_e: maplibregl.MapLayerMouseEvent) => undefined,
+      move: (_e: maplibregl.MapLayerMouseEvent) => undefined,
+      leave: () => undefined,
+    };
+
+    try {
+      removeIfExists('arch-grid-line');
+      removeSourceIfExists('arch-grid');
+      if (basemapMode === 'minimal') {
+        map.addSource('arch-grid', {
+          type: 'geojson',
+          data: buildArchitecturalGrid(activeProject.centerLng, activeProject.centerLat),
+        });
+        map.addLayer({
+          id: 'arch-grid-line',
+          type: 'line',
+          source: 'arch-grid',
+          minzoom: 13,
+          paint: { 'line-color': '#DCE1DA', 'line-width': 0.8 },
+        });
+      }
+
+      clearCustomMapLayers(map);
+      const isOsmBright = basemapMode === 'osm_bright';
+      if (mvtEnabled) {
+        const hiddenIds = projectLayers.filter((ly) => !ly.visible).map((ly) => ly.id);
+        renderOsmBrightMvtLayers(map, activeProject.id, tileRevision, isOsmBright, hiddenIds);
+      } else {
+        for (const layer of projectLayers) {
+          renderOsmBrightLayer(map, layer, isOsmBright);
+        }
+      }
+
+      // Cluster boundary outlines
+      const clusterGeoJson: SimpleGeoJsonCollection = {
+        type: 'FeatureCollection',
+        features: projectClusters
+          .filter((c) => c.boundaryPoints && c.boundaryPoints.length >= 3)
+          .map((c) => ({
+            type: 'Feature',
+            properties: { name: c.name, code: c.code },
+            geometry: { type: 'Polygon', coordinates: [ensureClosedRing(c.boundaryPoints!)] },
+          })),
+      };
+      removeIfExists('cluster-outline');
+      removeSourceIfExists('clusters-src');
+      map.addSource('clusters-src', { type: 'geojson', data: clusterGeoJson });
+      map.addLayer({
+        id: 'cluster-outline',
+        type: 'line',
+        source: 'clusters-src',
+        paint: {
+          'line-color': '#64748B',
+          'line-width': 1.2,
+          'line-dasharray': [4, 3],
+          'line-opacity': 0.75,
+        },
+      });
+
+      // Kavling polygons
+      const lotsGeoJson: SimpleGeoJsonCollection = {
+        type: 'FeatureCollection',
+        features: filteredLots.map((l) => ({
+          type: 'Feature',
+          id: l.id,
+          properties: {
+            id: l.id,
+            code: l.code,
+            status: l.status,
+            price: l.price,
+            selected: l.id === selectedLotId ? 1 : 0,
+          },
+          geometry: { type: 'Polygon', coordinates: [ensureClosedRing(l.polygonPoints)] },
+        })),
+      };
+
+      removeIfExists('lots-selected-outline');
+      removeIfExists('lots-outline');
+      removeIfExists('lots-fill');
+      removeSourceIfExists('lots-src');
+      map.addSource('lots-src', { type: 'geojson', data: lotsGeoJson });
+
+      map.addLayer({
+        id: 'lots-fill',
+        type: 'fill',
+        source: 'lots-src',
+        paint: {
+          'fill-color': [
+            'match',
+            ['get', 'status'],
+            'available',
+            LOT_STATUS_META.available.fill,
+            'booked',
+            LOT_STATUS_META.booked.fill,
+            'reserved',
+            LOT_STATUS_META.reserved.fill,
+            'sold',
+            LOT_STATUS_META.sold.fill,
+            '#94A3B8',
+          ],
+          'fill-opacity': ['case', ['==', ['get', 'selected'], 1], 0.94, 0.8],
+        },
+      });
+
+      map.addLayer({
+        id: 'lots-outline',
+        type: 'line',
+        source: 'lots-src',
+        paint: { 'line-color': '#FFFFFF', 'line-width': 1.6 },
+      });
+
+      map.addLayer({
+        id: 'lots-selected-outline',
+        type: 'line',
+        source: 'lots-src',
+        filter: ['==', ['get', 'selected'], 1],
+        paint: { 'line-color': '#0F172A', 'line-width': 3 },
+      });
+
+      listeners.click = (e: maplibregl.MapLayerMouseEvent) => {
+        const id = e.features?.[0]?.properties?.id;
+        if (typeof id === 'string') selectLotRef.current(id);
+      };
+      listeners.move = (e: maplibregl.MapLayerMouseEvent) => {
+        map.getCanvas().style.cursor = 'pointer';
+        const f = e.features?.[0];
+        if (f?.properties) {
+          setHoveredLot({
+            code: String(f.properties.code),
+            status: f.properties.status as LotStatus,
+            price: Number(f.properties.price),
+            x: e.point.x,
+            y: e.point.y,
+          });
+        }
+      };
+      listeners.leave = () => {
+        map.getCanvas().style.cursor = '';
+        setHoveredLot(null);
+      };
+
+      map.on('click', 'lots-fill', listeners.click);
+      map.on('mousemove', 'lots-fill', listeners.move);
+      map.on('mouseleave', 'lots-fill', listeners.leave);
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : String(err);
+      if (msg.includes('Style is not done loading')) {
+        const retry = () => setStyleRevision((r) => r + 1);
+        map.once('idle', retry);
+        return () => {
+          map.off('idle', retry);
+        };
+      }
+      console.warn('Map layer notice:', msg);
+    }
+
+    return () => {
+      try {
+        map.off('click', 'lots-fill', listeners.click);
+        map.off('mousemove', 'lots-fill', listeners.move);
+        map.off('mouseleave', 'lots-fill', listeners.leave);
+      } catch {
+        // map destroyed
+      }
+    };
+  }, [mapReady, styleRevision, activeProject, projectClusters, projectLayers, filteredLots, selectedLotId, basemapMode, mvtEnabled, tileRevision]);
+
+  // Unit Code HTML Markers centered inside each kavling polygon
+  useEffect(() => {
+    const map = mapRef.current;
+    labelMarkersRef.current.forEach((m) => m.remove());
+    labelMarkersRef.current = [];
+    if (!map || !mapReady || !showLabels) return;
+
+    const updateZoomVisibility = () => {
+      const visible = map.getZoom() >= 15.5;
+      for (const m of labelMarkersRef.current) {
+        m.getElement().style.display = visible ? '' : 'none';
+      }
+    };
+
+    const markers = filteredLots.map((lot) => {
+      const isSelected = lot.id === selectedLotId;
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.textContent = lot.code;
+      el.className = isSelected
+        ? 'font-mono text-[10px] font-bold leading-none px-1.5 py-0.5 rounded bg-[#0F172A] text-white border border-white shadow-sm cursor-pointer select-none whitespace-nowrap'
+        : 'font-mono text-[10px] font-semibold leading-none px-1.5 py-0.5 rounded bg-white/92 text-[#0F172A] border border-black/10 shadow-xs hover:bg-white cursor-pointer select-none whitespace-nowrap';
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        selectLotRef.current(lot.id);
+      });
+      return new maplibregl.Marker({ element: el, anchor: 'center' })
+        .setLngLat([lot.centroidLng, lot.centroidLat])
+        .addTo(map);
+    });
+
+    labelMarkersRef.current = markers;
+    updateZoomVisibility();
+    map.on('zoomend', updateZoomVisibility);
+
+    return () => {
+      map.off('zoomend', updateZoomVisibility);
+      markers.forEach((m) => m.remove());
+      labelMarkersRef.current = [];
+    };
+  }, [mapReady, filteredLots, selectedLotId, showLabels, basemapMode]);
+
+  const handleSelectProject = (projectId: string) => {
+    onChangeProject(projectId);
+    const defaultCluster = clusters.find((c) => c.projectId === projectId && c.isDefault);
+    if (defaultCluster) {
+      flyToLocation(defaultCluster.centerLng, defaultCluster.centerLat, defaultCluster.defaultZoom);
+      return;
+    }
+    const proj = projects.find((p) => p.id === projectId);
+    if (proj) {
+      flyToLocation(proj.centerLng, proj.centerLat, proj.defaultZoom);
+    }
+  };
+
+  const handleJumpToCluster = (clusterId: string) => {
+    setClusterFilter(clusterId);
+    if (clusterId === 'all') {
+      const defaultCluster = projectClusters.find((c) => c.isDefault);
+      if (defaultCluster) {
+        flyToLocation(defaultCluster.centerLng, defaultCluster.centerLat, defaultCluster.defaultZoom);
+      } else if (activeProject) {
+        flyToLocation(activeProject.centerLng, activeProject.centerLat, activeProject.defaultZoom);
+      }
+      return;
+    }
+    const cls = projectClusters.find((c) => c.id === clusterId);
+    if (cls) flyToLocation(cls.centerLng, cls.centerLat, cls.defaultZoom);
+  };
+
+  return (
+    <section className="relative h-[calc(100vh-64px)] min-h-[580px] w-full overflow-hidden bg-[#F2EFE9]">
+      {/* Full-Viewport Map Canvas */}
+      <div ref={mapContainerRef} className="w-full h-full" />
+
+      {/* Hover Tooltip */}
+      {hoveredLot && (
+        <div
+          className="pointer-events-none absolute z-20 px-3 py-2 bg-white border border-[#E2E6E1] rounded-lg shadow-md text-xs"
+          style={{
+            left: Math.min(hoveredLot.x + 14, 900),
+            top: Math.max(12, hoveredLot.y - 54),
+          }}
+        >
+          <div className="flex items-center gap-2 font-semibold text-[#0F172A]">
+            <span>Kavling {hoveredLot.code}</span>
+            <span className="text-[#CBD5CB]">·</span>
+            <span className={LOT_STATUS_META[hoveredLot.status].text}>
+              {LOT_STATUS_META[hoveredLot.status].label}
+            </span>
+          </div>
+          <div className="font-mono text-[#475569] tabular-nums mt-0.5">
+            {formatCompactIDR(hoveredLot.price)}
+          </div>
+        </div>
+      )}
+
+      {/* Collapsible Floating Left Lot List Panel */}
+      {isListOpen ? (
+        <aside className="absolute top-4 left-4 bottom-14 z-20 w-[308px] max-w-[calc(100vw-32px)] bg-white/96 backdrop-blur border border-[#E2E6E1] rounded-xl shadow-lg flex flex-col overflow-hidden">
+          <div className="px-4 py-3 border-b border-[#E2E6E1] flex items-center justify-between gap-2">
+            <div className="flex items-center gap-2 min-w-0">
+              <MapPin className="w-4 h-4 text-[#3D6B57] shrink-0" />
+              <select
+                value={activeProject?.id ?? ''}
+                onChange={(e) => handleSelectProject(e.target.value)}
+                aria-label="Pilih proyek perumahan"
+                className="text-sm font-semibold text-[#0F172A] bg-transparent pr-1 focus:outline-none cursor-pointer truncate w-full"
+              >
+                {projects.map((p) => (
+                  <option key={p.id} value={p.id}>
+                    {p.name} ({p.city})
+                  </option>
+                ))}
+              </select>
+            </div>
+            <button
+              type="button"
+              onClick={() => setIsListOpen(false)}
+              className="p-1.5 text-[#64748B] hover:text-[#0F172A] rounded-lg hover:bg-[#F0F3F0] shrink-0"
+              title="Lipat daftar kavling"
+              aria-label="Lipat daftar kavling"
+            >
+              <PanelLeftClose className="w-4 h-4" />
+            </button>
+          </div>
+
+          <div className="px-3.5 py-3 border-b border-[#E2E6E1] space-y-2.5 bg-[#F7F8F6]/70">
+            <div className="flex items-center gap-2">
+              <div className="relative flex-1">
+                <Search className="w-3.5 h-3.5 text-[#64748B] absolute left-2.5 top-1/2 -translate-y-1/2" />
+                <input
+                  type="text"
+                  value={searchCode}
+                  onChange={(e) => setSearchCode(e.target.value)}
+                  placeholder="Cari kode (A-01)"
+                  className="w-full pl-8 pr-2.5 py-1.5 text-xs border border-[#E2E6E1] rounded-lg bg-white focus:outline-none focus:border-[#3D6B57]"
+                />
+              </div>
+              <select
+                value={clusterFilter}
+                onChange={(e) => handleJumpToCluster(e.target.value)}
+                aria-label="Filter cluster"
+                className="text-xs text-[#475569] bg-white border border-[#E2E6E1] rounded-lg px-2 py-1.5 focus:outline-none focus:border-[#3D6B57] max-w-[116px]"
+              >
+                <option value="all">Semua</option>
+                {projectClusters.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.code} · {c.name.replace(/^Cluster\s+/i, '')}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div className="grid grid-cols-4 gap-1 p-0.5 bg-[#E9EDE9] rounded-lg text-[11px]">
+              {(
+                [
+                  { id: 'all', label: `Semua`, count: kpis.total },
+                  { id: 'available', label: `Tersedia`, count: kpis.available },
+                  { id: 'booked', label: `Pesan`, count: kpis.booked },
+                  { id: 'sold', label: `Terjual`, count: kpis.sold },
+                ] as const
+              ).map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setStatusFilter(tab.id)}
+                  className={`py-1 rounded-md font-medium transition-colors tabular-nums truncate ${
+                    statusFilter === tab.id
+                      ? 'bg-white text-[#0F172A] shadow-xs'
+                      : 'text-[#475569] hover:text-[#0F172A]'
+                  }`}
+                >
+                  {tab.label} ({tab.count})
+                </button>
+              ))}
+            </div>
+          </div>
+
+          {/* Scrollable Kavling List */}
+          <div className="divide-y divide-[#E2E6E1] overflow-y-auto flex-1">
+            {filteredLots.length === 0 ? (
+              <div className="p-6 text-center text-xs text-[#64748B]">
+                Tidak ada kavling yang sesuai dengan filter.
+              </div>
+            ) : (
+              filteredLots.map((lot) => {
+                const ht = houseTypes.find((h) => h.id === lot.houseTypeId);
+                const active = lot.id === selectedLotId;
+                return (
+                  <button
+                    key={lot.id}
+                    type="button"
+                    onClick={() => {
+                      onSelectLot(lot.id);
+                      flyToLocation(lot.centroidLng, lot.centroidLat, 18.2);
+                    }}
+                    className={`w-full px-4 py-3 text-left transition-colors flex items-center justify-between gap-2 ${
+                      active ? 'bg-[#EAF1ED]' : 'hover:bg-[#F7F8F6]'
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="flex items-center gap-1.5 text-xs">
+                        <span className="font-mono font-semibold text-[#0F172A]">{lot.code}</span>
+                        <span className="text-[#CBD5CB]">·</span>
+                        <span className={`font-medium ${LOT_STATUS_META[lot.status].text}`}>
+                          {LOT_STATUS_META[lot.status].label}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-[#64748B] mt-0.5 truncate">
+                        {ht?.name} · LT {lot.landArea} m² · {lot.orientation}
+                      </p>
+                    </div>
+                    <div className="flex items-center gap-1 shrink-0">
+                      <span className="font-mono text-xs font-semibold tabular-nums text-[#0F172A]">
+                        {formatCompactIDR(lot.price)}
+                      </span>
+                      <ChevronRight className="w-3.5 h-3.5 text-[#94A3B8]" />
+                    </div>
+                  </button>
+                );
+              })
+            )}
+          </div>
+
+          {/* Read-only Layer Toggle Footer */}
+          <div className="border-t border-[#E2E6E1] px-4 py-2.5 bg-white">
+            <button
+              type="button"
+              onClick={() => setShowLayerMenu((v) => !v)}
+              className="w-full flex items-center justify-between text-xs font-medium text-[#475569] hover:text-[#0F172A]"
+            >
+              <span className="flex items-center gap-1.5">
+                <Layers className="w-3.5 h-3.5 text-[#3D6B57]" />
+                Layer Peta ({projectLayers.length})
+              </span>
+              <span className="text-[11px] text-[#64748B]">{showLayerMenu ? 'Tutup' : 'Tampilkan'}</span>
+            </button>
+            {showLayerMenu && (
+              <div className="mt-2 pt-2 border-t border-[#E2E6E1] space-y-1.5 max-h-36 overflow-y-auto">
+                {projectLayers.length === 0 ? (
+                  <p className="text-[11px] text-[#64748B]">Belum ada layer lokal.</p>
+                ) : (
+                  projectLayers.map((ly) => (
+                    <button
+                      key={ly.id}
+                      type="button"
+                      onClick={() => onToggleLayerVisibility(ly.id, !ly.visible)}
+                      className="w-full flex items-center justify-between gap-2 text-[11px] py-1 text-left hover:text-[#0F172A]"
+                    >
+                      <span className="flex items-center gap-1.5 min-w-0">
+                        <span
+                          className="w-2.5 h-2.5 rounded-xs shrink-0 border border-black/15"
+                          style={{ backgroundColor: ly.color }}
+                        />
+                        <span className="truncate text-[#334155]">
+                          {ly.name} ({LAYER_CATEGORY_META[ly.category].label})
+                        </span>
+                      </span>
+                      {ly.visible ? (
+                        <Eye className="w-3.5 h-3.5 text-[#3D6B57] shrink-0" />
+                      ) : (
+                        <EyeOff className="w-3.5 h-3.5 text-[#94A3B8] shrink-0" />
+                      )}
+                    </button>
+                  ))
+                )}
+              </div>
+            )}
+          </div>
+        </aside>
+      ) : (
+        <button
+          type="button"
+          onClick={() => setIsListOpen(true)}
+          className="absolute top-4 left-4 z-20 px-3.5 py-2.5 bg-white/96 backdrop-blur border border-[#E2E6E1] rounded-xl shadow-md text-xs font-semibold text-[#0F172A] hover:border-[#3D6B57] inline-flex items-center gap-2 transition-colors"
+        >
+          <PanelLeftOpen className="w-4 h-4 text-[#3D6B57]" />
+          Daftar Kavling ({filteredLots.length})
+        </button>
+      )}
+
+      {/* Top-Right Compact View Controls (No Admin tools here) */}
+      <div className="absolute top-4 right-4 z-20 flex flex-wrap items-center justify-end gap-2">
+        <div className="flex items-center gap-1 p-1 bg-white/95 backdrop-blur border border-[#E2E6E1] rounded-lg shadow-xs">
+          {(
+            [
+              { id: 'osm_bright', label: 'OSM Bright' },
+              { id: 'minimal', label: 'Siteplan' },
+            ] as const
+          ).map((mode) => (
+            <button
+              key={mode.id}
+              type="button"
+              onClick={() => setBasemapMode(mode.id)}
+              className={`px-2.5 py-1 text-xs font-medium rounded-md whitespace-nowrap transition-colors ${
+                basemapMode === mode.id
+                  ? 'bg-[#EAF1ED] text-[#244235]'
+                  : 'text-[#475569] hover:text-[#0F172A]'
+              }`}
+            >
+              {mode.label}
+            </button>
+          ))}
+        </div>
+
+        <button
+          type="button"
+          onClick={() => setShowLabels((v) => !v)}
+          className={`px-2.5 py-1.5 bg-white/95 border rounded-lg text-xs font-medium shadow-xs transition-colors ${
+            showLabels
+              ? 'border-[#3D6B57] text-[#244235] bg-[#EAF1ED]/95'
+              : 'border-[#E2E6E1] text-[#475569] hover:text-[#0F172A]'
+          }`}
+        >
+          Label
+        </button>
+
+        <button
+          type="button"
+          onClick={() => {
+            if (activeProject) {
+              flyToLocation(activeProject.centerLng, activeProject.centerLat, activeProject.defaultZoom);
+            }
+          }}
+          className="px-2.5 py-1.5 bg-white/95 border border-[#E2E6E1] hover:border-[#3D6B57] rounded-lg text-xs font-medium text-[#0F172A] shadow-xs inline-flex items-center gap-1.5 whitespace-nowrap"
+          title="Pusatkan ke area proyek"
+        >
+          <Crosshair className="w-3.5 h-3.5 text-[#3D6B57]" />
+          Proyek
+        </button>
+
+        <button
+          type="button"
+          onClick={() => requestVisitorLocation(true)}
+          disabled={locating}
+          className="px-2.5 py-1.5 bg-white/95 border border-[#E2E6E1] hover:border-[#3D6B57] rounded-lg text-xs font-medium text-[#0F172A] shadow-xs inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
+          title="Gunakan lokasi saya (fallback: Padang -0.902037, 100.401205)"
+        >
+          <LocateFixed className="w-3.5 h-3.5 text-[#3D6B57]" />
+          {locating ? 'Mencari...' : 'Lokasi Saya'}
+        </button>
+      </div>
+
+      {/* Floating Right Lot Detail Card (Shown only when a unit is selected) */}
+      {selectedLot && (
+        <aside className="hidden md:flex flex-col absolute top-16 right-4 bottom-16 z-20 w-[348px] bg-white border border-[#E2E6E1] rounded-xl shadow-xl overflow-hidden">
+          <div className="relative h-44 shrink-0">
+            <SafeImage
+              src={selectedHouseType?.imageUrl || activeProject?.heroImage}
+              alt={selectedHouseType?.name || `Kavling ${selectedLot.code}`}
+              className="w-full h-full object-cover"
+            />
+            <div className="absolute inset-0 bg-gradient-to-t from-black/75 via-black/20 to-transparent" />
+            <button
+              type="button"
+              onClick={() => onSelectLot(null)}
+              className="absolute top-3 right-3 p-1.5 bg-white/92 hover:bg-white text-[#0F172A] rounded-lg"
+              aria-label="Tutup detail kavling"
+            >
+              <X className="w-4 h-4" />
+            </button>
+            <div className="absolute bottom-3 left-4 right-4 text-white">
+              <p className="text-xs text-white/85">
+                {selectedCluster?.name} · {LOT_STATUS_META[selectedLot.status].label}
+              </p>
+              <h2 className="text-xl font-bold tracking-tight mt-0.5">Kavling {selectedLot.code}</h2>
+            </div>
+          </div>
+
+          <div className="p-4 space-y-4 overflow-y-auto flex-1">
+            <div>
+              <p className="text-xs text-[#64748B]">Harga Penawaran</p>
+              <p className="font-mono text-2xl font-semibold tabular-nums text-[#0F172A] mt-0.5">
+                {formatIDR(selectedLot.price)}
+              </p>
+              <p className="text-xs text-[#475569] mt-0.5">
+                {selectedHouseType?.name} · {selectedHouseType?.bedrooms ?? 0} KT ·{' '}
+                {selectedHouseType?.bathrooms ?? 0} KM · {selectedHouseType?.floors ?? 1} Lantai
+              </p>
+            </div>
+
+            <div className="grid grid-cols-2 gap-x-4 gap-y-2.5 py-3 border-y border-[#E2E6E1] text-xs">
+              <div>
+                <p className="text-[#64748B]">Luas Tanah</p>
+                <p className="font-mono font-semibold tabular-nums text-[#0F172A] mt-0.5">
+                  {formatArea(selectedLot.landArea)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[#64748B]">Luas Bangunan</p>
+                <p className="font-mono font-semibold tabular-nums text-[#0F172A] mt-0.5">
+                  {formatArea(selectedLot.buildingArea)}
+                </p>
+              </div>
+              <div>
+                <p className="text-[#64748B]">Arah Hadap</p>
+                <p className="font-medium text-[#0F172A] mt-0.5 flex items-center gap-1">
+                  <Compass className="w-3.5 h-3.5 text-[#3D6B57]" />
+                  {selectedLot.orientation}
+                </p>
+              </div>
+              <div>
+                <p className="text-[#64748B]">Status Unit</p>
+                <p className={`font-semibold mt-0.5 ${LOT_STATUS_META[selectedLot.status].text}`}>
+                  {LOT_STATUS_META[selectedLot.status].label}
+                </p>
+              </div>
+            </div>
+
+            {selectedLot.notes && (
+              <p className="text-xs text-[#475569] leading-relaxed">{selectedLot.notes}</p>
+            )}
+
+            <p className="text-xs text-[#64748B]">
+              Konsultan Properti:{' '}
+              <span className="font-medium text-[#0F172A]">
+                {selectedLot.assignedSalesName || 'Tim Sales NusaLahan'}
+              </span>
+            </p>
+          </div>
+
+          <div className="p-4 border-t border-[#E2E6E1] space-y-2 bg-[#F7F8F6]">
+            <button
+              type="button"
+              disabled={selectedLot.status !== 'available'}
+              onClick={() => onBookLot(selectedLot)}
+              className="w-full py-2.5 px-4 text-sm font-medium text-white bg-[#3D6B57] hover:bg-[#2F5444] disabled:bg-[#94A3B8] disabled:cursor-not-allowed rounded-lg transition-colors"
+            >
+              {selectedLot.status === 'available'
+                ? 'Pesan Unit Sekarang'
+                : `Unit ${LOT_STATUS_META[selectedLot.status].label}`}
+            </button>
+            <button
+              type="button"
+              onClick={() => onSimulateKpr(selectedLot)}
+              className="w-full py-2 px-4 text-xs font-medium text-[#0F172A] bg-white border border-[#E2E6E1] hover:border-[#3D6B57] rounded-lg flex items-center justify-center gap-2 transition-colors"
+            >
+              <Calculator className="w-4 h-4 text-[#3D6B57]" />
+              Simulasi KPR Unit Ini
+            </button>
+          </div>
+        </aside>
+      )}
+
+      {/* Mobile Bottom Detail Sheet */}
+      {selectedLot && (
+        <div className="md:hidden fixed inset-x-0 bottom-0 z-30 bg-white border-t border-[#E2E6E1] p-4 shadow-xl">
+          <div className="flex items-start justify-between gap-3">
+            <div>
+              <p className="text-xs text-[#64748B]">
+                {LOT_STATUS_META[selectedLot.status].label} · LT {selectedLot.landArea} m² · LB {selectedLot.buildingArea} m²
+              </p>
+              <h3 className="text-base font-bold text-[#0F172A]">Kavling {selectedLot.code}</h3>
+              <p className="font-mono text-sm font-semibold text-[#3D6B57] tabular-nums">
+                {formatIDR(selectedLot.price)}
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={() => onSelectLot(null)}
+              className="p-1.5 text-[#64748B]"
+              aria-label="Tutup detail"
+            >
+              <X className="w-4 h-4" />
+            </button>
+          </div>
+          <div className="grid grid-cols-2 gap-2 mt-3">
+            <button
+              type="button"
+              onClick={() => onSimulateKpr(selectedLot)}
+              className="py-2 text-xs font-medium text-[#0F172A] border border-[#E2E6E1] rounded-lg"
+            >
+              Simulasi KPR
+            </button>
+            <button
+              type="button"
+              disabled={selectedLot.status !== 'available'}
+              onClick={() => onBookLot(selectedLot)}
+              className="py-2 text-xs font-medium text-white bg-[#3D6B57] disabled:bg-[#94A3B8] rounded-lg"
+            >
+              {selectedLot.status === 'available' ? 'Pesan Unit' : LOT_STATUS_META[selectedLot.status].label}
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* Bottom-Left Compact Legend & Empty Context Hint */}
+      <div className="absolute bottom-3 left-4 z-10 flex flex-wrap items-center gap-2">
+        <div className="bg-white/95 backdrop-blur border border-[#E2E6E1] rounded-lg px-3 py-1.5 shadow-xs flex items-center gap-3 text-[11px]">
+          {(['available', 'booked', 'reserved', 'sold'] as LotStatus[]).map((st) => (
+            <div key={st} className="flex items-center gap-1.5">
+              <span
+                className="w-2.5 h-2.5 rounded-xs border border-black/15"
+                style={{ backgroundColor: LOT_STATUS_META[st].fill }}
+              />
+              <span className="font-medium text-[#0F172A]">{LOT_STATUS_META[st].label}</span>
+            </div>
+          ))}
+        </div>
+      </div>
+
+      {/* Bottom-Right Active Location Reference & Local OSM Bright Credit */}
+      <div className="hidden sm:flex items-center gap-2 absolute bottom-3 right-14 z-10 px-2.5 py-1 bg-white/90 border border-[#E2E6E1] rounded-md text-[10px] text-[#475569] font-mono">
+        <span>{visitorLocation.source === 'geolocation' ? 'GPS:' : 'Fallback:'} {visitorLocation.lat.toFixed(6)}, {visitorLocation.lng.toFixed(6)}</span>
+        <span className="text-[#CBD5CB]">·</span>
+        <span className="font-sans">
+          {mvtEnabled
+            ? basemapMode === 'osm_bright'
+              ? 'PostGIS MVT · OSM Bright'
+              : 'PostGIS MVT · Siteplan'
+            : basemapMode === 'osm_bright'
+              ? 'OSM Bright Lokal'
+              : 'Siteplan Grid'}
+        </span>
+      </div>
+    </section>
+  );
+}

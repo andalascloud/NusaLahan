@@ -1,0 +1,113 @@
+name: nusalahan
+
+services:
+  postgres:
+    image: postgis/postgis:16-3.4
+    container_name: nusalahan-postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: "${POSTGRES_DB:-nusalahan}"
+      POSTGRES_USER: "${POSTGRES_USER:-nusalahan}"
+      POSTGRES_PASSWORD: "${POSTGRES_PASSWORD:?Isi POSTGRES_PASSWORD di file .env terlebih dahulu}"
+    ports:
+      - "${POSTGRES_PORT:-5432}:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-nusalahan} -d ${POSTGRES_DB:-nusalahan}"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 15s
+    networks:
+      - nusalahan-net
+
+  redis:
+    image: redis:7-alpine
+    container_name: nusalahan-redis
+    restart: unless-stopped
+    command: ["redis-server", "--appendonly", "yes", "--maxmemory", "256mb", "--maxmemory-policy", "allkeys-lru"]
+    ports:
+      - "${REDIS_PORT:-6379}:6379"
+    volumes:
+      - redisdata:/data
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 10s
+      timeout: 3s
+      retries: 5
+      start_period: 5s
+    networks:
+      - nusalahan-net
+
+  app:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: nusalahan-app
+    restart: unless-stopped
+    depends_on:
+      postgres:
+        condition: service_healthy
+      redis:
+        condition: service_healthy
+    ports:
+      - "${PORT:-3000}:3000"
+    environment:
+      NODE_ENV: production
+      PORT: "3000"
+      APP_URL: "${APP_URL:-http://localhost:3000}"
+      GEMINI_API_KEY: "${GEMINI_API_KEY:-}"
+      PGHOST: "${PGHOST:-postgres}"
+      PGPORT: "${PGPORT:-5432}"
+      PGUSER: "${POSTGRES_USER:-nusalahan}"
+      PGPASSWORD: "${POSTGRES_PASSWORD}"
+      PGDATABASE: "${POSTGRES_DB:-nusalahan}"
+      DATABASE_URL: "${DATABASE_URL:-}"
+      REDIS_URL: "${REDIS_URL:-redis://redis:6379}"
+      ADMIN_EMAIL: "${ADMIN_EMAIL:-}"
+      ADMIN_PASSWORD: "${ADMIN_PASSWORD:-}"
+      NODE_OPTIONS: "--max-old-space-size=2048"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1:3000/api/health >/dev/null || exit 1"]
+      interval: 30s
+      timeout: 5s
+      start_period: 20s
+      retries: 3
+    networks:
+      - nusalahan-net
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # Opsional: aktifkan reverse proxy & HTTPS otomatis dengan:
+  # DOMAIN=domain-anda.com docker compose --profile proxy up -d --build
+  caddy:
+    image: caddy:2-alpine
+    container_name: nusalahan-proxy
+    profiles: ["proxy"]
+    restart: unless-stopped
+    depends_on:
+      app:
+        condition: service_healthy
+    ports:
+      - "80:80"
+      - "443:443"
+    command: caddy reverse-proxy --from "${DOMAIN:-:80}" --to app:3000
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - nusalahan-net
+
+volumes:
+  pgdata:
+  redisdata:
+  caddy_data:
+  caddy_config:
+
+networks:
+  nusalahan-net:
+    driver: bridge

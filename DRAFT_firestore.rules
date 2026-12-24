@@ -1,0 +1,489 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    // Global safety net: deny everything by default
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ---------- Shared Primitives ----------
+    function isValidId(id) {
+      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
+    }
+
+    function incoming() {
+      return request.resource.data;
+    }
+
+    function existing() {
+      return resource.data;
+    }
+
+    function isSignedIn() {
+      return request.auth != null;
+    }
+
+    function isVerifiedEmail() {
+      return isSignedIn() && request.auth.token.email_verified == true;
+    }
+
+    function isOwner(uid) {
+      return isSignedIn() && request.auth.uid == uid;
+    }
+
+    function isBootstrappedAdmin() {
+      return isVerifiedEmail() && request.auth.token.email == 'dedymaryadi@gmail.com';
+    }
+
+    function hasRole(roleName) {
+      return isVerifiedEmail()
+        && exists(/databases/$(database)/documents/users/$(request.auth.uid))
+        && get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role == roleName;
+    }
+
+    function isAdmin() {
+      return isBootstrappedAdmin() || hasRole('admin');
+    }
+
+    function isSales() {
+      return hasRole('sales');
+    }
+
+    function isStaff() {
+      return isAdmin() || isSales();
+    }
+
+    function isNonEmptyString(val, maxLen) {
+      return val is string && val.size() >= 1 && val.size() <= maxLen;
+    }
+
+    function isOptionalString(data, key, maxLen) {
+      return !(key in data) || (data[key] is string && data[key].size() <= maxLen);
+    }
+
+    // ---------- Entity Validation Blueprints ----------
+    function isValidUser(data) {
+      return data.keys().hasAll(['uid', 'email', 'displayName', 'role', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['uid', 'email', 'displayName', 'phone', 'role', 'createdAt', 'updatedAt'])
+        && isValidId(data.uid)
+        && isNonEmptyString(data.email, 160)
+        && isNonEmptyString(data.displayName, 120)
+        && isOptionalString(data, 'phone', 32)
+        && data.role in ['buyer', 'sales', 'admin']
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidProject(data) {
+      return data.keys().hasAll(['id', 'name', 'city', 'centerLng', 'centerLat', 'defaultZoom', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'name', 'city', 'address', 'description', 'centerLng', 'centerLat', 'defaultZoom', 'heroImage', 'highlights', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isNonEmptyString(data.name, 120)
+        && isNonEmptyString(data.city, 80)
+        && isOptionalString(data, 'address', 240)
+        && isOptionalString(data, 'description', 1200)
+        && data.centerLng is number && data.centerLng >= -180 && data.centerLng <= 180
+        && data.centerLat is number && data.centerLat >= -90 && data.centerLat <= 90
+        && data.defaultZoom is number && data.defaultZoom >= 1 && data.defaultZoom <= 22
+        && isOptionalString(data, 'heroImage', 320)
+        && (!('highlights' in data) || (data.highlights is list && data.highlights.size() <= 8 && (data.highlights.size() == 0 || data.highlights[0] is string)))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCluster(data) {
+      return data.keys().hasAll(['id', 'projectId', 'name', 'code', 'centerLng', 'centerLat', 'defaultZoom', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'projectId', 'name', 'code', 'description', 'centerLng', 'centerLat', 'defaultZoom', 'boundaryPoints', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.projectId)
+        && isNonEmptyString(data.name, 100)
+        && isNonEmptyString(data.code, 24)
+        && isOptionalString(data, 'description', 600)
+        && data.centerLng is number && data.centerLng >= -180 && data.centerLng <= 180
+        && data.centerLat is number && data.centerLat >= -90 && data.centerLat <= 90
+        && data.defaultZoom is number && data.defaultZoom >= 1 && data.defaultZoom <= 22
+        && (!('boundaryPoints' in data) || (data.boundaryPoints is list && data.boundaryPoints.size() <= 60))
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidHouseType(data) {
+      return data.keys().hasAll(['id', 'projectId', 'name', 'code', 'buildingArea', 'landArea', 'bedrooms', 'bathrooms', 'basePrice', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'projectId', 'name', 'code', 'buildingArea', 'landArea', 'bedrooms', 'bathrooms', 'floors', 'carport', 'electricityVa', 'basePrice', 'imageUrl', 'tagline', 'description', 'roofSpec', 'wallSpec', 'floorSpec', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.projectId)
+        && isNonEmptyString(data.name, 100)
+        && isNonEmptyString(data.code, 32)
+        && data.buildingArea is number && data.buildingArea > 0 && data.buildingArea <= 5000
+        && data.landArea is number && data.landArea > 0 && data.landArea <= 10000
+        && data.bedrooms is number && data.bedrooms >= 0 && data.bedrooms <= 20
+        && data.bathrooms is number && data.bathrooms >= 0 && data.bathrooms <= 20
+        && (!('floors' in data) || (data.floors is number && data.floors >= 1 && data.floors <= 10))
+        && (!('carport' in data) || (data.carport is number && data.carport >= 0 && data.carport <= 10))
+        && (!('electricityVa' in data) || (data.electricityVa is number && data.electricityVa >= 450 && data.electricityVa <= 100000))
+        && data.basePrice is number && data.basePrice > 0
+        && isOptionalString(data, 'imageUrl', 320)
+        && isOptionalString(data, 'tagline', 200)
+        && isOptionalString(data, 'description', 1000)
+        && isOptionalString(data, 'roofSpec', 160)
+        && isOptionalString(data, 'wallSpec', 160)
+        && isOptionalString(data, 'floorSpec', 160)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLot(data) {
+      return data.keys().hasAll(['id', 'projectId', 'clusterId', 'houseTypeId', 'block', 'unitNumber', 'code', 'landArea', 'buildingArea', 'orientation', 'price', 'status', 'polygonPoints', 'centroidLng', 'centroidLat', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'projectId', 'clusterId', 'houseTypeId', 'block', 'unitNumber', 'code', 'landArea', 'buildingArea', 'orientation', 'price', 'status', 'notes', 'polygonPoints', 'centroidLng', 'centroidLat', 'activeBookingId', 'assignedSalesName', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.projectId)
+        && isValidId(data.clusterId)
+        && isValidId(data.houseTypeId)
+        && isNonEmptyString(data.block, 16)
+        && isNonEmptyString(data.unitNumber, 16)
+        && isNonEmptyString(data.code, 40)
+        && data.landArea is number && data.landArea > 0 && data.landArea <= 20000
+        && data.buildingArea is number && data.buildingArea >= 0 && data.buildingArea <= 10000
+        && data.orientation in ['Utara', 'Selatan', 'Timur', 'Barat', 'Timur Laut', 'Barat Laut', 'Tenggara', 'Barat Daya']
+        && data.price is number && data.price > 0
+        && data.status in ['available', 'booked', 'sold', 'reserved']
+        && isOptionalString(data, 'notes', 400)
+        && data.polygonPoints is list && data.polygonPoints.size() >= 3 && data.polygonPoints.size() <= 40
+        && data.centroidLng is number && data.centroidLng >= -180 && data.centroidLng <= 180
+        && data.centroidLat is number && data.centroidLat >= -90 && data.centroidLat <= 90
+        && (!('activeBookingId' in data) || data.activeBookingId == null || isValidId(data.activeBookingId))
+        && isOptionalString(data, 'assignedSalesName', 100)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidCustomLayer(data) {
+      return data.keys().hasAll(['id', 'projectId', 'name', 'sourceType', 'category', 'color', 'fillOpacity', 'lineWidth', 'visible', 'zIndex', 'featureCount', 'createdBy', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'projectId', 'name', 'sourceType', 'category', 'color', 'fillOpacity', 'lineWidth', 'visible', 'zIndex', 'featureCount', 'createdBy', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isValidId(data.projectId)
+        && isNonEmptyString(data.name, 120)
+        && data.sourceType in ['osm_pbf', 'geojson', 'manual']
+        && data.category in ['building', 'road', 'water', 'landuse', 'facility', 'boundary']
+        && isNonEmptyString(data.color, 24)
+        && data.fillOpacity is number && data.fillOpacity >= 0 && data.fillOpacity <= 1
+        && data.lineWidth is number && data.lineWidth >= 0 && data.lineWidth <= 12
+        && data.visible is bool
+        && data.zIndex is number && data.zIndex >= 0 && data.zIndex <= 100
+        && data.featureCount is number && data.featureCount >= 0 && data.featureCount <= 5000
+        && isValidId(data.createdBy)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidLayerChunk(data) {
+      return data.keys().hasAll(['chunkIndex', 'features', 'createdAt'])
+        && data.keys().hasOnly(['chunkIndex', 'features', 'createdAt'])
+        && data.chunkIndex is number && data.chunkIndex >= 0 && data.chunkIndex <= 50
+        && data.features is list && data.features.size() <= 120
+        && data.createdAt is timestamp;
+    }
+
+    function isValidBooking(data) {
+      return data.keys().hasAll(['id', 'bookingCode', 'projectId', 'clusterId', 'lotId', 'lotCode', 'buyerUid', 'buyerName', 'buyerEmail', 'buyerPhone', 'paymentMethod', 'bookingFee', 'unitPrice', 'status', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'bookingCode', 'projectId', 'clusterId', 'lotId', 'lotCode', 'buyerUid', 'buyerName', 'buyerEmail', 'buyerPhone', 'paymentMethod', 'bookingFee', 'unitPrice', 'kprScheme', 'status', 'salesName', 'notes', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isNonEmptyString(data.bookingCode, 40)
+        && isValidId(data.projectId)
+        && isValidId(data.clusterId)
+        && isValidId(data.lotId)
+        && isNonEmptyString(data.lotCode, 40)
+        && isValidId(data.buyerUid)
+        && isNonEmptyString(data.buyerName, 120)
+        && isNonEmptyString(data.buyerEmail, 160)
+        && isNonEmptyString(data.buyerPhone, 32)
+        && data.paymentMethod in ['kpr', 'cash_keras', 'cash_bertahap']
+        && data.bookingFee is number && data.bookingFee >= 0 && data.bookingFee <= data.unitPrice
+        && data.unitPrice is number && data.unitPrice > 0
+        && (!('kprScheme' in data) || data.kprScheme == null || data.kprScheme is map)
+        && data.status in ['pending', 'confirmed', 'akad_sold', 'cancelled']
+        && isOptionalString(data, 'salesName', 100)
+        && isOptionalString(data, 'notes', 600)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidTransaction(data) {
+      return data.keys().hasAll(['id', 'txCode', 'projectId', 'bookingId', 'lotId', 'lotCode', 'buyerUid', 'type', 'amount', 'paymentChannel', 'status', 'transactionDate', 'createdByUid', 'createdAt', 'updatedAt'])
+        && data.keys().hasOnly(['id', 'txCode', 'projectId', 'bookingId', 'lotId', 'lotCode', 'buyerUid', 'type', 'amount', 'paymentChannel', 'status', 'referenceNote', 'transactionDate', 'createdByUid', 'createdAt', 'updatedAt'])
+        && isValidId(data.id)
+        && isNonEmptyString(data.txCode, 40)
+        && isValidId(data.projectId)
+        && isValidId(data.bookingId)
+        && isValidId(data.lotId)
+        && isNonEmptyString(data.lotCode, 40)
+        && isValidId(data.buyerUid)
+        && data.type in ['booking_fee', 'down_payment', 'installment', 'kpr_disbursement', 'refund']
+        && data.amount is number && data.amount > 0
+        && isNonEmptyString(data.paymentChannel, 80)
+        && data.status in ['pending', 'verified', 'rejected']
+        && isOptionalString(data, 'referenceNote', 300)
+        && isNonEmptyString(data.transactionDate, 32)
+        && isValidId(data.createdByUid)
+        && data.createdAt is timestamp
+        && data.updatedAt is timestamp;
+    }
+
+    function isValidAppMeta(data) {
+      return data.keys().hasAll(['seeded', 'seededBy', 'seededAt'])
+        && data.keys().hasOnly(['seeded', 'seededBy', 'seededAt'])
+        && data.seeded is bool
+        && isValidId(data.seededBy)
+        && data.seededAt is timestamp;
+    }
+
+    // ---------- Collections ----------
+    match /users/{userId} {
+      allow get: if isValidId(userId) && (isOwner(userId) || isAdmin());
+      allow list: if isAdmin();
+      allow create: if isVerifiedEmail()
+        && isValidId(userId)
+        && isOwner(userId)
+        && isValidUser(incoming())
+        && incoming().uid == request.auth.uid
+        && incoming().email == request.auth.token.email
+        && (incoming().role == 'buyer' || (isBootstrappedAdmin() && incoming().role == 'admin'))
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedEmail()
+        && isValidId(userId)
+        && isValidUser(incoming())
+        && incoming().uid == existing().uid
+        && incoming().email == existing().email
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['role', 'displayName', 'phone', 'updatedAt'])) ||
+          (isOwner(userId) && incoming().role == existing().role && incoming().diff(existing()).affectedKeys().hasOnly(['displayName', 'phone', 'updatedAt']))
+        );
+      allow delete: if isValidId(userId) && isAdmin();
+    }
+
+    match /projects/{projectId} {
+      allow get: if isValidId(projectId);
+      allow list: if true;
+      allow create: if isVerifiedEmail()
+        && isValidId(projectId)
+        && isValidProject(incoming())
+        && isAdmin()
+        && incoming().id == projectId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedEmail()
+        && isValidId(projectId)
+        && isValidProject(incoming())
+        && isAdmin()
+        && incoming().id == existing().id
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'city', 'address', 'description', 'centerLng', 'centerLat', 'defaultZoom', 'heroImage', 'highlights', 'updatedAt']);
+      allow delete: if isValidId(projectId) && isAdmin();
+    }
+
+    match /clusters/{clusterId} {
+      allow get: if isValidId(clusterId);
+      allow list: if true;
+      allow create: if isVerifiedEmail()
+        && isValidId(clusterId)
+        && isValidCluster(incoming())
+        && isAdmin()
+        && incoming().id == clusterId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedEmail()
+        && isValidId(clusterId)
+        && isValidCluster(incoming())
+        && isAdmin()
+        && incoming().id == existing().id
+        && incoming().projectId == existing().projectId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'description', 'centerLng', 'centerLat', 'defaultZoom', 'boundaryPoints', 'updatedAt']);
+      allow delete: if isValidId(clusterId) && isAdmin();
+    }
+
+    match /houseTypes/{typeId} {
+      allow get: if isValidId(typeId);
+      allow list: if true;
+      allow create: if isVerifiedEmail()
+        && isValidId(typeId)
+        && isValidHouseType(incoming())
+        && isAdmin()
+        && incoming().id == typeId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedEmail()
+        && isValidId(typeId)
+        && isValidHouseType(incoming())
+        && isAdmin()
+        && incoming().id == existing().id
+        && incoming().projectId == existing().projectId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'code', 'buildingArea', 'landArea', 'bedrooms', 'bathrooms', 'floors', 'carport', 'electricityVa', 'basePrice', 'imageUrl', 'tagline', 'description', 'roofSpec', 'wallSpec', 'floorSpec', 'updatedAt']);
+      allow delete: if isValidId(typeId) && isAdmin();
+    }
+
+    match /lots/{lotId} {
+      allow get: if isValidId(lotId);
+      allow list: if true;
+      allow create: if isVerifiedEmail()
+        && isValidId(lotId)
+        && isValidLot(incoming())
+        && isAdmin()
+        && incoming().id == lotId
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedEmail()
+        && isValidId(lotId)
+        && isValidLot(incoming())
+        && incoming().id == existing().id
+        && incoming().projectId == existing().projectId
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['clusterId', 'houseTypeId', 'block', 'unitNumber', 'code', 'landArea', 'buildingArea', 'orientation', 'price', 'status', 'notes', 'polygonPoints', 'centroidLng', 'centroidLat', 'activeBookingId', 'assignedSalesName', 'updatedAt'])) ||
+          (isSales() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'activeBookingId', 'notes', 'assignedSalesName', 'updatedAt'])) ||
+          (
+            existing().status == 'available'
+            && incoming().status == 'booked'
+            && incoming().activeBookingId is string
+            && isValidId(incoming().activeBookingId)
+            && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'activeBookingId', 'updatedAt'])
+            && existsAfter(/databases/$(database)/documents/bookings/$(incoming().activeBookingId))
+            && getAfter(/databases/$(database)/documents/bookings/$(incoming().activeBookingId)).data.lotId == lotId
+            && getAfter(/databases/$(database)/documents/bookings/$(incoming().activeBookingId)).data.buyerUid == request.auth.uid
+          )
+        );
+      allow delete: if isValidId(lotId) && isAdmin();
+    }
+
+    match /customLayers/{layerId} {
+      allow get: if isValidId(layerId);
+      allow list: if true;
+      allow create: if isVerifiedEmail()
+        && isValidId(layerId)
+        && isValidCustomLayer(incoming())
+        && isAdmin()
+        && incoming().id == layerId
+        && incoming().createdBy == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time;
+      allow update: if isVerifiedEmail()
+        && isValidId(layerId)
+        && isValidCustomLayer(incoming())
+        && isAdmin()
+        && incoming().id == existing().id
+        && incoming().projectId == existing().projectId
+        && incoming().createdBy == existing().createdBy
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && incoming().diff(existing()).affectedKeys().hasOnly(['name', 'category', 'color', 'fillOpacity', 'lineWidth', 'visible', 'zIndex', 'featureCount', 'updatedAt']);
+      allow delete: if isValidId(layerId) && isAdmin();
+
+      match /chunks/{chunkId} {
+        allow get: if isValidId(layerId) && isValidId(chunkId);
+        allow list: if isValidId(layerId);
+        allow create: if isVerifiedEmail()
+          && isValidId(layerId)
+          && isValidId(chunkId)
+          && isValidLayerChunk(incoming())
+          && isAdmin()
+          && exists(/databases/$(database)/documents/customLayers/$(layerId))
+          && incoming().createdAt == request.time;
+        allow update: if isVerifiedEmail()
+          && isValidId(layerId)
+          && isValidId(chunkId)
+          && isValidLayerChunk(incoming())
+          && isAdmin()
+          && exists(/databases/$(database)/documents/customLayers/$(layerId))
+          && incoming().diff(existing()).affectedKeys().hasOnly(['features']);
+        allow delete: if isValidId(layerId) && isValidId(chunkId) && isAdmin();
+      }
+    }
+
+    match /bookings/{bookingId} {
+      allow get: if isValidId(bookingId) && isSignedIn() && (isStaff() || existing().buyerUid == request.auth.uid);
+      allow list: if isSignedIn() && (isStaff() || resource.data.buyerUid == request.auth.uid);
+      allow create: if isVerifiedEmail()
+        && isValidId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().id == bookingId
+        && incoming().buyerUid == request.auth.uid
+        && incoming().status == 'pending'
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && exists(/databases/$(database)/documents/lots/$(incoming().lotId))
+        && get(/databases/$(database)/documents/lots/$(incoming().lotId)).data.status == 'available'
+        && getAfter(/databases/$(database)/documents/lots/$(incoming().lotId)).data.status == 'booked'
+        && getAfter(/databases/$(database)/documents/lots/$(incoming().lotId)).data.activeBookingId == bookingId;
+      allow update: if isVerifiedEmail()
+        && isValidId(bookingId)
+        && isValidBooking(incoming())
+        && incoming().id == existing().id
+        && incoming().projectId == existing().projectId
+        && incoming().lotId == existing().lotId
+        && incoming().buyerUid == existing().buyerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'salesName', 'notes', 'updatedAt'])) ||
+          (isSales() && existing().status != 'akad_sold' && existing().status != 'cancelled' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'salesName', 'notes', 'updatedAt'])) ||
+          (existing().buyerUid == request.auth.uid && existing().status == 'pending' && incoming().status == 'cancelled' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'notes', 'updatedAt']))
+        );
+      allow delete: if isValidId(bookingId) && isAdmin();
+    }
+
+    match /financialTransactions/{txId} {
+      allow get: if isValidId(txId) && isSignedIn() && (isStaff() || existing().buyerUid == request.auth.uid);
+      allow list: if isSignedIn() && (isStaff() || resource.data.buyerUid == request.auth.uid);
+      allow create: if isVerifiedEmail()
+        && isValidId(txId)
+        && isValidTransaction(incoming())
+        && incoming().id == txId
+        && incoming().createdByUid == request.auth.uid
+        && incoming().createdAt == request.time
+        && incoming().updatedAt == request.time
+        && (
+          isStaff() ||
+          (
+            incoming().buyerUid == request.auth.uid
+            && incoming().type == 'booking_fee'
+            && incoming().status == 'pending'
+            && existsAfter(/databases/$(database)/documents/bookings/$(incoming().bookingId))
+            && getAfter(/databases/$(database)/documents/bookings/$(incoming().bookingId)).data.buyerUid == request.auth.uid
+          )
+        );
+      allow update: if isVerifiedEmail()
+        && isValidId(txId)
+        && isValidTransaction(incoming())
+        && incoming().id == existing().id
+        && incoming().bookingId == existing().bookingId
+        && incoming().buyerUid == existing().buyerUid
+        && incoming().createdAt == existing().createdAt
+        && incoming().updatedAt == request.time
+        && (
+          (isAdmin() && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'amount', 'type', 'paymentChannel', 'referenceNote', 'transactionDate', 'updatedAt'])) ||
+          (isSales() && existing().status == 'pending' && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'referenceNote', 'updatedAt']))
+        );
+      allow delete: if isValidId(txId) && isAdmin();
+    }
+
+    match /appMeta/{metaId} {
+      allow get: if isValidId(metaId);
+      allow list: if false;
+      allow create, update: if isVerifiedEmail()
+        && isValidId(metaId)
+        && isValidAppMeta(incoming())
+        && isAdmin()
+        && incoming().seededBy == request.auth.uid
+        && incoming().seededAt == request.time;
+      allow delete: if false;
+    }
+  }
+}

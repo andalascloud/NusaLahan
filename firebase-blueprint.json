@@ -1,0 +1,251 @@
+{
+  "entities": {
+    "UserProfile": {
+      "title": "User Profile",
+      "description": "Authenticated user account and RBAC role assignment.",
+      "type": "object",
+      "properties": {
+        "uid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "email": { "type": "string", "format": "email", "maxLength": 160 },
+        "displayName": { "type": "string", "minLength": 1, "maxLength": 120 },
+        "phone": { "type": "string", "maxLength": 32 },
+        "role": { "type": "string", "enum": ["buyer", "sales", "admin"] },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["uid", "email", "displayName", "role", "createdAt", "updatedAt"]
+    },
+    "Project": {
+      "title": "Housing Project",
+      "description": "Top-level residential estate managed by the developer.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "city": { "type": "string", "minLength": 2, "maxLength": 80 },
+        "address": { "type": "string", "maxLength": 240 },
+        "description": { "type": "string", "maxLength": 1200 },
+        "centerLng": { "type": "number" },
+        "centerLat": { "type": "number" },
+        "defaultZoom": { "type": "number" },
+        "heroImage": { "type": "string", "maxLength": 320 },
+        "highlights": { "type": "array", "description": "Up to 8 short selling points." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "name", "city", "centerLng", "centerLat", "defaultZoom", "createdAt", "updatedAt"]
+    },
+    "Cluster": {
+      "title": "Cluster",
+      "description": "Named residential zone within a housing project.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 24 },
+        "description": { "type": "string", "maxLength": 600 },
+        "centerLng": { "type": "number" },
+        "centerLat": { "type": "number" },
+        "defaultZoom": { "type": "number" },
+        "boundaryPoints": { "type": "array", "description": "Polygon ring points as { lng, lat } objects." },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "projectId", "name", "code", "centerLng", "centerLat", "defaultZoom", "createdAt", "updatedAt"]
+    },
+    "HouseType": {
+      "title": "House Type",
+      "description": "Architectural model specification displayed in brochure and lot details.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 100 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 32 },
+        "buildingArea": { "type": "number" },
+        "landArea": { "type": "number" },
+        "bedrooms": { "type": "number" },
+        "bathrooms": { "type": "number" },
+        "floors": { "type": "number" },
+        "carport": { "type": "number" },
+        "electricityVa": { "type": "number" },
+        "basePrice": { "type": "number" },
+        "imageUrl": { "type": "string", "maxLength": 320 },
+        "tagline": { "type": "string", "maxLength": 200 },
+        "description": { "type": "string", "maxLength": 1000 },
+        "roofSpec": { "type": "string", "maxLength": 160 },
+        "wallSpec": { "type": "string", "maxLength": 160 },
+        "floorSpec": { "type": "string", "maxLength": 160 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "projectId", "name", "code", "buildingArea", "landArea", "bedrooms", "bathrooms", "basePrice", "createdAt", "updatedAt"]
+    },
+    "Lot": {
+      "title": "Kavling Lot",
+      "description": "Clickable housing lot polygon with inventory and pricing metadata.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clusterId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "houseTypeId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "block": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "unitNumber": { "type": "string", "minLength": 1, "maxLength": 16 },
+        "code": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "landArea": { "type": "number" },
+        "buildingArea": { "type": "number" },
+        "orientation": { "type": "string", "enum": ["Utara", "Selatan", "Timur", "Barat", "Timur Laut", "Barat Laut", "Tenggara", "Barat Daya"] },
+        "price": { "type": "number" },
+        "status": { "type": "string", "enum": ["available", "booked", "sold", "reserved"] },
+        "notes": { "type": "string", "maxLength": 400 },
+        "polygonPoints": { "type": "array", "description": "Polygon vertices as { lng, lat } objects." },
+        "centroidLng": { "type": "number" },
+        "centroidLat": { "type": "number" },
+        "activeBookingId": { "type": "string", "maxLength": 80 },
+        "assignedSalesName": { "type": "string", "maxLength": 100 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "projectId", "clusterId", "houseTypeId", "block", "unitNumber", "code", "landArea", "buildingArea", "orientation", "price", "status", "polygonPoints", "centroidLng", "centroidLat", "createdAt", "updatedAt"]
+    },
+    "CustomLayer": {
+      "title": "Custom Map Layer",
+      "description": "Metadata for imported OSM.PBF, GeoJSON, or manual map overlays.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "name": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "sourceType": { "type": "string", "enum": ["osm_pbf", "geojson", "manual"] },
+        "category": { "type": "string", "enum": ["building", "road", "water", "landuse", "facility", "boundary"] },
+        "color": { "type": "string", "maxLength": 24 },
+        "fillOpacity": { "type": "number" },
+        "lineWidth": { "type": "number" },
+        "visible": { "type": "boolean" },
+        "zIndex": { "type": "number" },
+        "featureCount": { "type": "number" },
+        "createdBy": { "type": "string", "minLength": 1, "maxLength": 128 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "projectId", "name", "sourceType", "category", "color", "fillOpacity", "lineWidth", "visible", "zIndex", "featureCount", "createdBy", "createdAt", "updatedAt"]
+    },
+    "LayerChunk": {
+      "title": "Layer Feature Chunk",
+      "description": "Bounded chunk of spatial features belonging to a custom layer.",
+      "type": "object",
+      "properties": {
+        "chunkIndex": { "type": "number" },
+        "features": { "type": "array", "description": "Up to 100 compact feature maps per chunk." },
+        "createdAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["chunkIndex", "features", "createdAt"]
+    },
+    "Booking": {
+      "title": "Unit Booking",
+      "description": "Buyer reservation request linked atomically to a housing lot.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingCode": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "clusterId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lotId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lotCode": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "buyerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "buyerName": { "type": "string", "minLength": 2, "maxLength": 120 },
+        "buyerEmail": { "type": "string", "format": "email", "maxLength": 160 },
+        "buyerPhone": { "type": "string", "minLength": 6, "maxLength": 32 },
+        "paymentMethod": { "type": "string", "enum": ["kpr", "cash_keras", "cash_bertahap"] },
+        "bookingFee": { "type": "number" },
+        "unitPrice": { "type": "number" },
+        "kprScheme": { "type": "object" },
+        "status": { "type": "string", "enum": ["pending", "confirmed", "akad_sold", "cancelled"] },
+        "salesName": { "type": "string", "maxLength": 100 },
+        "notes": { "type": "string", "maxLength": 600 },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "bookingCode", "projectId", "clusterId", "lotId", "lotCode", "buyerUid", "buyerName", "buyerEmail", "buyerPhone", "paymentMethod", "bookingFee", "unitPrice", "status", "createdAt", "updatedAt"]
+    },
+    "FinancialTransaction": {
+      "title": "Financial Transaction",
+      "description": "Ledger entry for booking fees, down payments, installments, KPR disbursements, and refunds.",
+      "type": "object",
+      "properties": {
+        "id": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "txCode": { "type": "string", "minLength": 3, "maxLength": 40 },
+        "projectId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "bookingId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lotId": { "type": "string", "minLength": 1, "maxLength": 80, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "lotCode": { "type": "string", "minLength": 1, "maxLength": 40 },
+        "buyerUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "type": { "type": "string", "enum": ["booking_fee", "down_payment", "installment", "kpr_disbursement", "refund"] },
+        "amount": { "type": "number" },
+        "paymentChannel": { "type": "string", "maxLength": 80 },
+        "status": { "type": "string", "enum": ["pending", "verified", "rejected"] },
+        "referenceNote": { "type": "string", "maxLength": 300 },
+        "transactionDate": { "type": "string", "maxLength": 32 },
+        "createdByUid": { "type": "string", "minLength": 1, "maxLength": 128, "pattern": "^[a-zA-Z0-9_\\-]+$" },
+        "createdAt": { "type": "string", "format": "date-time" },
+        "updatedAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["id", "txCode", "projectId", "bookingId", "lotId", "lotCode", "buyerUid", "type", "amount", "paymentChannel", "status", "transactionDate", "createdByUid", "createdAt", "updatedAt"]
+    },
+    "AppMeta": {
+      "title": "Application Metadata",
+      "description": "Internal bootstrap flags such as one-time sample seeding marker.",
+      "type": "object",
+      "properties": {
+        "seeded": { "type": "boolean" },
+        "seededBy": { "type": "string", "maxLength": 128 },
+        "seededAt": { "type": "string", "format": "date-time" }
+      },
+      "required": ["seeded", "seededBy", "seededAt"]
+    }
+  },
+  "firestore": {
+    "/users/{userId}": {
+      "schema": { "$ref": "#/entities/UserProfile" },
+      "description": "User profiles containing role and private contact details."
+    },
+    "/projects/{projectId}": {
+      "schema": { "$ref": "#/entities/Project" },
+      "description": "Public catalog of housing projects."
+    },
+    "/clusters/{clusterId}": {
+      "schema": { "$ref": "#/entities/Cluster" },
+      "description": "Public catalog of project clusters."
+    },
+    "/houseTypes/{typeId}": {
+      "schema": { "$ref": "#/entities/HouseType" },
+      "description": "Public brochure house model specifications."
+    },
+    "/lots/{lotId}": {
+      "schema": { "$ref": "#/entities/Lot" },
+      "description": "Public map catalog of clickable kavling polygons."
+    },
+    "/customLayers/{layerId}": {
+      "schema": { "$ref": "#/entities/CustomLayer" },
+      "description": "Custom map layer metadata including imported OSM.PBF and GeoJSON layers."
+    },
+    "/customLayers/{layerId}/chunks/{chunkId}": {
+      "schema": { "$ref": "#/entities/LayerChunk" },
+      "description": "Chunked spatial features for custom map layers."
+    },
+    "/bookings/{bookingId}": {
+      "schema": { "$ref": "#/entities/Booking" },
+      "description": "Unit booking records with buyer contact PII."
+    },
+    "/financialTransactions/{txId}": {
+      "schema": { "$ref": "#/entities/FinancialTransaction" },
+      "description": "Financial ledger entries for payments and automated reporting."
+    },
+    "/appMeta/{metaId}": {
+      "schema": { "$ref": "#/entities/AppMeta" },
+      "description": "One-time bootstrap state flags."
+    }
+  }
+}

@@ -1,0 +1,68 @@
+@import "tailwindcss";
+@import "maplibre-gl/dist/maplibre-gl.css";
+
+@theme {
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  --color-canvas: #F7F8F6;
+  --color-surface: #FFFFFF;
+  --color-surface-muted: #F0F3F0;
+  --color-border-subtle: #E2E6E1;
+  --color-ink: #0F172A;
+  --color-ink-muted: #475569;
+  --color-ink-subtle: #64748B;
+  --color-sage: #3D6B57;
+  --color-sage-hover: #2F5444;
+  --color-sage-soft: #EAF1ED;
+  --color-amber-status: #B45309;
+  --color-slate-status: #64748B;
+}
+
+@layer base {
+  html,
+  body {
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+  }
+
+  h1,
+  h2,
+  h3,
+  h4 {
+    font-family: var(--font-display);
+  }
+
+  .tabular-nums {
+    font-variant-numeric: tabular-nums;
+  }
+}
+
+.maplibregl-popup-content {
+  border-radius: 10px !important;
+  padding: 12px 14px !important;
+  box-shadow: 0 10px 30px -10px rgba(15, 23, 42, 0.18) !important;
+  border: 1px solid #E2E6E1 !important;
+  font-family: var(--font-sans) !important;
+}
+
+.maplibregl-ctrl-group {
+  border-radius: 8px !important;
+  border: 1px solid #E2E6E1 !important;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, 0.06) !important;
+  overflow: hidden;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  .print-only {
+    display: block !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+}

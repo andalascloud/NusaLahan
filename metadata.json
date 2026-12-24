@@ -1,0 +1,6 @@
+{
+  "name": "NusaLahan",
+  "description": "Platform penjualan perumahan multi-proyek berbasis peta vektor interaktif dengan import OSM.PBF, manajemen layer GeoJSON kustom, brosur interaktif, simulasi KPR real-time, pemesanan unit, serta dashboard analitik dan laporan keuangan otomatis.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
