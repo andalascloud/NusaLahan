@@ -9,6 +9,7 @@ import {
   ExternalLink,
   Eye,
   EyeOff,
+  FileText,
   Layers,
   LocateFixed,
   Mail,
@@ -80,6 +81,7 @@ interface LotMapViewProps {
   mobileHeaderVisible?: boolean;
   onToggleMobileHeader?: () => void;
   onOpenInfoPage?: (slug: SitePageSlug) => void;
+  onOpenBrochure?: (projectId: string) => void;
   focusDeveloperId?: string | null;
   onClearFocusDeveloper?: () => void;
 }
@@ -109,6 +111,7 @@ export function LotMapView({
   mobileHeaderVisible = false,
   onToggleMobileHeader,
   onOpenInfoPage,
+  onOpenBrochure,
   focusDeveloperId = null,
   onClearFocusDeveloper,
 }: LotMapViewProps) {
@@ -1556,18 +1559,17 @@ export function LotMapView({
               <button
                 type="button"
                 onClick={() => {
-                  if (dev && dev.id !== activeProjectId) {
-                    onChangeProject(dev.id);
+                  const targetProjectId = dev?.id ?? loc.projectId;
+                  if (targetProjectId !== activeProjectId) {
+                    onChangeProject(targetProjectId);
                   }
-                  setClusterFilter(loc.id);
-                  setIsListOpen(true);
                   setSelectedProjectLocationId(null);
-                  flyToLocation(loc.centerLng, loc.centerLat, loc.defaultZoom);
+                  onOpenBrochure?.(targetProjectId);
                 }}
-                className="w-full py-2 px-3 text-xs font-medium text-[#0F172A] bg-[#F0F3F0] hover:bg-[#EAF1ED] hover:text-[#244235] rounded-lg inline-flex items-center justify-center gap-1.5 transition-colors"
+                className="w-full py-2 px-3 text-xs font-medium text-[#0F172A] bg-[#F0F3F0] hover:bg-[#EAF1ED] hover:text-[#244235] rounded-lg inline-flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
               >
-                <Layers className="w-3.5 h-3.5 text-[#3D6B57]" />
-                Lihat Kavling di Sini ({total})
+                <FileText className="w-3.5 h-3.5 text-[#3D6B57]" />
+                Lihat Brosur
               </button>
 
               {waUrl && (

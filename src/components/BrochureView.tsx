@@ -1,7 +1,25 @@
 import { useMemo } from 'react';
-import { Calculator, Map, Printer } from 'lucide-react';
+import {
+  Building2,
+  Calculator,
+  Clock,
+  ExternalLink,
+  Mail,
+  Map,
+  MapPin,
+  MessageCircle,
+  Phone,
+  Printer,
+} from 'lucide-react';
 import type { Cluster, HouseType, Lot, Project } from '../types/domain';
 import { formatCompactIDR, formatIDR } from '../lib/formatters';
+import {
+  buildSafeMailtoUrl,
+  buildSafeTelUrl,
+  buildSafeWebsiteUrl,
+  buildWhatsappUrl,
+  hasValidCoordinates,
+} from '../lib/safeLinks';
 import { IMG_INTERIOR } from '../data/catalogSeed';
 import { SafeImage } from './SafeImage';
 
@@ -52,6 +70,20 @@ export function BrochureView({
   const startingPrice = projectLots.length
     ? Math.min(...projectLots.map((l) => l.price))
     : projectTypes[0]?.basePrice ?? 0;
+
+  const waUrl = buildWhatsappUrl(activeProject.whatsapp, activeProject.name);
+  const telUrl = buildSafeTelUrl(activeProject.phone);
+  const mailUrl = buildSafeMailtoUrl(activeProject.email);
+  const webUrl = buildSafeWebsiteUrl(activeProject.website);
+  const hasContactDetails = Boolean(
+    activeProject.contactPerson ||
+      activeProject.whatsapp ||
+      activeProject.phone ||
+      activeProject.email ||
+      activeProject.website ||
+      activeProject.officeHours ||
+      activeProject.address,
+  );
 
   return (
     <div className="max-w-7xl mx-auto px-4 lg:px-8 py-8 space-y-12">
@@ -278,6 +310,138 @@ export function BrochureView({
             <p>Bank Rekanan KPR: Mandiri · BCA · BNI · BRI · BSI</p>
           </div>
         </div>
+      </section>
+
+      {/* Developer Contact Section (interactive & print-friendly) */}
+      <section className="bg-white border border-[#E2E6E1] rounded-xl p-6 sm:p-8 space-y-6">
+        <div className="flex flex-col md:flex-row md:items-start md:justify-between gap-4 border-b border-[#E2E6E1] pb-5">
+          <div>
+            <p className="text-xs font-medium text-[#3D6B57] inline-flex items-center gap-1.5">
+              <Building2 className="w-3.5 h-3.5" />
+              Kontak Pengembang
+            </p>
+            <h2 className="text-xl sm:text-2xl font-bold tracking-tight text-[#0F172A] mt-1">
+              {activeProject.name}
+            </h2>
+            {activeProject.contactPerson && (
+              <p className="text-sm text-[#475569] mt-1">
+                Narahubung: <span className="font-medium text-[#0F172A]">{activeProject.contactPerson}</span>
+              </p>
+            )}
+          </div>
+
+          {(waUrl || telUrl || mailUrl || webUrl) && (
+            <div className="no-print flex flex-wrap items-center gap-2 shrink-0">
+              {waUrl && (
+                <a
+                  href={waUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-4 py-2 text-xs font-medium text-white bg-[#3D6B57] hover:bg-[#2F5444] rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  Chat WhatsApp
+                </a>
+              )}
+              {telUrl && (
+                <a
+                  href={telUrl}
+                  className="px-3.5 py-2 text-xs font-medium text-[#0F172A] bg-white border border-[#E2E6E1] hover:border-[#3D6B57] rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                >
+                  <Phone className="w-3.5 h-3.5 text-[#3D6B57]" />
+                  Telepon
+                </a>
+              )}
+              {mailUrl && (
+                <a
+                  href={mailUrl}
+                  className="px-3.5 py-2 text-xs font-medium text-[#0F172A] bg-white border border-[#E2E6E1] hover:border-[#3D6B57] rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                >
+                  <Mail className="w-3.5 h-3.5 text-[#3D6B57]" />
+                  Email
+                </a>
+              )}
+              {webUrl && (
+                <a
+                  href={webUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="px-3.5 py-2 text-xs font-medium text-[#0F172A] bg-white border border-[#E2E6E1] hover:border-[#3D6B57] rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap transition-colors"
+                >
+                  <ExternalLink className="w-3.5 h-3.5 text-[#3D6B57]" />
+                  Website
+                </a>
+              )}
+            </div>
+          )}
+        </div>
+
+        {hasContactDetails ? (
+          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 text-xs">
+            {(activeProject.address || hasValidCoordinates(activeProject.centerLat, activeProject.centerLng)) && (
+              <div className="space-y-1">
+                <p className="font-medium text-[#64748B] inline-flex items-center gap-1.5">
+                  <MapPin className="w-3.5 h-3.5 text-[#3D6B57]" />
+                  Alamat Kantor Pemasaran
+                </p>
+                {activeProject.address && (
+                  <p className="text-sm text-[#0F172A] leading-relaxed">{activeProject.address}</p>
+                )}
+                {activeProject.city && (
+                  <p className="text-[#475569]">{activeProject.city}</p>
+                )}
+                {hasValidCoordinates(activeProject.centerLat, activeProject.centerLng) && (
+                  <p className="font-mono text-[11px] text-[#64748B] tabular-nums">
+                    {activeProject.centerLat.toFixed(6)}, {activeProject.centerLng.toFixed(6)}
+                  </p>
+                )}
+              </div>
+            )}
+
+            {(activeProject.whatsapp || activeProject.phone) && (
+              <div className="space-y-1.5">
+                <p className="font-medium text-[#64748B] inline-flex items-center gap-1.5">
+                  <Phone className="w-3.5 h-3.5 text-[#3D6B57]" />
+                  WhatsApp & Telepon
+                </p>
+                {activeProject.whatsapp && (
+                  <p className="text-sm text-[#0F172A]">
+                    <span className="text-[#64748B] text-xs">WhatsApp: </span>
+                    <span className="font-mono tabular-nums">{activeProject.whatsapp}</span>
+                  </p>
+                )}
+                {activeProject.phone && (
+                  <p className="text-sm text-[#0F172A]">
+                    <span className="text-[#64748B] text-xs">Telepon: </span>
+                    <span className="font-mono tabular-nums">{activeProject.phone}</span>
+                  </p>
+                )}
+              </div>
+            )}
+
+            {(activeProject.email || activeProject.website || activeProject.officeHours) && (
+              <div className="space-y-1.5">
+                <p className="font-medium text-[#64748B] inline-flex items-center gap-1.5">
+                  <Clock className="w-3.5 h-3.5 text-[#3D6B57]" />
+                  Kanal Digital & Jam Operasional
+                </p>
+                {activeProject.email && (
+                  <p className="text-sm text-[#0F172A] break-all">{activeProject.email}</p>
+                )}
+                {activeProject.website && (
+                  <p className="text-sm text-[#0F172A] break-all">{activeProject.website}</p>
+                )}
+                {activeProject.officeHours && (
+                  <p className="text-[#475569]">{activeProject.officeHours}</p>
+                )}
+              </div>
+            )}
+          </div>
+        ) : (
+          <p className="text-xs text-[#64748B]">
+            Informasi kontak pengembang belum dilengkapi.
+          </p>
+        )}
       </section>
     </div>
   );

@@ -1040,6 +1040,12 @@ function AppShell() {
               setMobileMenuOpen(false);
               setMobileHeaderVisible(false);
             }}
+            onOpenBrochure={(projectId) => {
+              setActiveProjectId(projectId);
+              setMobileMenuOpen(false);
+              setMobileHeaderVisible(false);
+              setView('brochure');
+            }}
             focusDeveloperId={focusDeveloperId}
             onClearFocusDeveloper={() => setFocusDeveloperId(null)}
           />
@@ -1127,6 +1133,12 @@ function AppShell() {
               setView(slug);
               setMobileMenuOpen(false);
               setMobileHeaderVisible(false);
+            }}
+            onOpenBrochure={(projectId) => {
+              setActiveProjectId(projectId);
+              setMobileMenuOpen(false);
+              setMobileHeaderVisible(false);
+              setView('brochure');
             }}
             focusDeveloperId={focusDeveloperId}
             onClearFocusDeveloper={() => setFocusDeveloperId(null)}
