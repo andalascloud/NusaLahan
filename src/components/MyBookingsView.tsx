@@ -79,7 +79,7 @@ export function MyBookingsView({
           </h1>
           <p className="mt-1 text-sm text-[#475569]">
             {isStaff
-              ? 'Verifikasi booking fee, konfirmasi unit, dan perbarui status akad seluruh proyek.'
+              ? 'Verifikasi booking fee, konfirmasi unit, dan perbarui status akad seluruh pengembang.'
               : 'Pantau status konfirmasi pemesanan kavling dan riwayat transaksi Anda.'}
           </p>
         </div>
@@ -128,7 +128,7 @@ export function MyBookingsView({
               <thead className="bg-[#F7F8F6] text-[#475569] border-b border-[#E2E6E1]">
                 <tr>
                   <th className="text-left px-4 py-3 font-medium">Kode</th>
-                  <th className="text-left px-4 py-3 font-medium">Proyek & Unit</th>
+                  <th className="text-left px-4 py-3 font-medium">Pengembang & Unit</th>
                   <th className="text-left px-4 py-3 font-medium">Pembeli</th>
                   <th className="text-left px-4 py-3 font-medium">Metode</th>
                   <th className="text-right px-4 py-3 font-medium">Harga Unit</th>

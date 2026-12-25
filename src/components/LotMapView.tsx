@@ -27,7 +27,6 @@ import {
 import type {
   Cluster,
   CustomLayer,
-  Developer,
   HouseType,
   Lot,
   LotStatus,
@@ -65,7 +64,6 @@ import { SafeImage } from './SafeImage';
 ensureMaplibreWorker();
 
 interface LotMapViewProps {
-  developers?: Developer[];
   projects: Project[];
   clusters: Cluster[];
   houseTypes: HouseType[];
@@ -95,7 +93,6 @@ interface LocationState {
 }
 
 export function LotMapView({
-  developers = [],
   projects,
   clusters,
   houseTypes,
@@ -585,22 +582,22 @@ export function LotMapView({
     };
   }, [mapReady, filteredLots, selectedLotId, showLabels, basemapMode]);
 
-  // Automatic Developer Office Markers for all developers with valid coordinates
+  // Automatic Pengembang (project) markers for all entries with valid coordinates
   useEffect(() => {
     const map = mapRef.current;
     developerMarkersRef.current.forEach((m) => m.remove());
     developerMarkersRef.current = [];
     if (!map || !mapReady) return;
 
-    const validDevelopers = developers.filter((d) =>
-      hasValidCoordinates(d.officeLat, d.officeLng),
+    const validProjects = projects.filter((p) =>
+      hasValidCoordinates(p.centerLat, p.centerLng),
     );
 
-    const markers = validDevelopers.map((dev) => {
-      const isSelected = dev.id === selectedDeveloperId;
+    const markers = validProjects.map((proj) => {
+      const isSelected = proj.id === selectedDeveloperId;
       const el = document.createElement('button');
       el.type = 'button';
-      el.setAttribute('aria-label', `Lokasi pengembang ${dev.name}`);
+      el.setAttribute('aria-label', `Lokasi pengembang ${proj.name}`);
       el.className = isSelected
         ? 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0F172A] text-white border-2 border-white shadow-lg cursor-pointer select-none whitespace-nowrap text-[11px] font-semibold transition-transform scale-105'
         : 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#3D6B57] hover:bg-[#2F5444] text-white border border-white/90 shadow-md cursor-pointer select-none whitespace-nowrap text-[11px] font-semibold transition-transform hover:scale-105';
@@ -619,7 +616,7 @@ export function LotMapView({
       iconWrap.appendChild(path);
 
       const labelSpan = document.createElement('span');
-      const shortName = dev.name.replace(/^PT\.?\s+/i, '').trim();
+      const shortName = proj.name.replace(/^PT\.?\s+/i, '').trim();
       labelSpan.textContent = shortName.length > 22 ? `${shortName.slice(0, 20)}…` : shortName;
 
       el.appendChild(iconWrap);
@@ -628,16 +625,16 @@ export function LotMapView({
       el.addEventListener('click', (ev) => {
         ev.stopPropagation();
         selectLotRef.current(null);
-        setSelectedDeveloperId(dev.id);
+        setSelectedDeveloperId(proj.id);
         map.flyTo({
-          center: [dev.officeLng!, dev.officeLat!],
+          center: [proj.centerLng, proj.centerLat],
           zoom: Math.max(map.getZoom(), 16.5),
           duration: 600,
         });
       });
 
       return new maplibregl.Marker({ element: el, anchor: 'bottom' })
-        .setLngLat([dev.officeLng!, dev.officeLat!])
+        .setLngLat([proj.centerLng, proj.centerLat])
         .addTo(map);
     });
 
@@ -647,7 +644,7 @@ export function LotMapView({
       markers.forEach((m) => m.remove());
       developerMarkersRef.current = [];
     };
-  }, [mapReady, developers, selectedDeveloperId, basemapMode]);
+  }, [mapReady, projects, selectedDeveloperId, basemapMode]);
 
   // Clear developer popup when a lot is selected
   useEffect(() => {
@@ -656,21 +653,21 @@ export function LotMapView({
     }
   }, [selectedLotId]);
 
-  // Fly to developer requested from dashboard
+  // Fly to Pengembang requested from dashboard
   useEffect(() => {
     if (!mapReady || !focusDeveloperId) return;
-    const dev = developers.find((d) => d.id === focusDeveloperId);
-    if (dev && hasValidCoordinates(dev.officeLat, dev.officeLng)) {
+    const proj = projects.find((p) => p.id === focusDeveloperId);
+    if (proj && hasValidCoordinates(proj.centerLat, proj.centerLng)) {
       selectLotRef.current(null);
-      setSelectedDeveloperId(dev.id);
-      flyToLocation(dev.officeLng!, dev.officeLat!, 17);
+      setSelectedDeveloperId(proj.id);
+      flyToLocation(proj.centerLng, proj.centerLat, 17);
     }
     onClearFocusDeveloper?.();
-  }, [mapReady, focusDeveloperId, developers, onClearFocusDeveloper]);
+  }, [mapReady, focusDeveloperId, projects, onClearFocusDeveloper]);
 
   const selectedDeveloper = useMemo(
-    () => (selectedDeveloperId ? developers.find((d) => d.id === selectedDeveloperId) ?? null : null),
-    [developers, selectedDeveloperId],
+    () => (selectedDeveloperId ? projects.find((p) => p.id === selectedDeveloperId) ?? null : null),
+    [projects, selectedDeveloperId],
   );
 
   const handleSelectProject = (projectId: string) => {
@@ -741,7 +738,7 @@ export function LotMapView({
               <select
                 value={activeProject?.id ?? ''}
                 onChange={(e) => handleSelectProject(e.target.value)}
-                aria-label="Pilih proyek perumahan"
+                aria-label="Pilih pengembang"
                 className="text-sm font-semibold text-[#0F172A] bg-transparent pr-1 focus:outline-none cursor-pointer truncate w-full"
               >
                 {projects.map((p) => (
@@ -777,13 +774,13 @@ export function LotMapView({
               <select
                 value={clusterFilter}
                 onChange={(e) => handleJumpToCluster(e.target.value)}
-                aria-label="Filter cluster"
+                aria-label="Filter lokasi proyek"
                 className="text-xs text-[#475569] bg-white border border-[#E2E6E1] rounded-lg px-2 py-1.5 focus:outline-none focus:border-[#3D6B57] max-w-[116px]"
               >
                 <option value="all">Semua</option>
                 {projectClusters.map((c) => (
                   <option key={c.id} value={c.id}>
-                    {c.code} · {c.name.replace(/^Cluster\s+/i, '')}
+                    {c.code} · {c.name.replace(/^(Cluster|Lokasi Proyek)\s+/i, '')}
                   </option>
                 ))}
               </select>
@@ -1010,11 +1007,11 @@ export function LotMapView({
             }
           }}
           className="min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 flex items-center justify-center md:px-2.5 md:py-1.5 bg-white/95 backdrop-blur border border-[#E2E6E1] hover:border-[#3D6B57] rounded-xl md:rounded-lg text-xs font-medium text-[#0F172A] shadow-md md:shadow-xs md:inline-flex md:gap-1.5 whitespace-nowrap"
-          title="Pusatkan ke area proyek"
-          aria-label="Pusatkan ke area proyek"
+          title="Pusatkan ke area pengembang"
+          aria-label="Pusatkan ke area pengembang"
         >
           <Crosshair className="w-4 h-4 md:w-3.5 md:h-3.5 text-[#3D6B57]" />
-          <span className="hidden md:inline">Proyek</span>
+          <span className="hidden md:inline">Pengembang</span>
         </button>
 
         <button
@@ -1173,13 +1170,13 @@ export function LotMapView({
         </div>
       )}
 
-      {/* Developer Office Contact Popup Card */}
+      {/* Pengembang Contact Popup Card */}
       {selectedDeveloper && !selectedLot && (() => {
         const waUrl = buildWhatsappUrl(selectedDeveloper.whatsapp, selectedDeveloper.name);
         const telUrl = buildSafeTelUrl(selectedDeveloper.phone);
         const mailUrl = buildSafeMailtoUrl(selectedDeveloper.email);
         const webUrl = buildSafeWebsiteUrl(selectedDeveloper.website);
-        const devProjects = projects.filter((p) => p.developerId === selectedDeveloper.id);
+        const devLocations = clusters.filter((c) => c.projectId === selectedDeveloper.id);
         return (
           <div
             role="dialog"
@@ -1190,7 +1187,7 @@ export function LotMapView({
               <div className="min-w-0">
                 <p className="text-[11px] font-medium text-[#3D6B57] inline-flex items-center gap-1">
                   <Building2 className="w-3.5 h-3.5" />
-                  Kantor Pengembang
+                  Pengembang
                 </p>
                 <h3 className="text-sm font-bold text-[#0F172A] mt-0.5 leading-snug">
                   {selectedDeveloper.name}
@@ -1212,10 +1209,10 @@ export function LotMapView({
             </div>
 
             <div className="space-y-1.5 text-xs text-[#475569] border-t border-[#E2E6E1] pt-2.5">
-              {selectedDeveloper.officeAddress && (
+              {selectedDeveloper.address && (
                 <p className="flex items-start gap-2 leading-relaxed">
                   <MapPin className="w-3.5 h-3.5 text-[#64748B] mt-0.5 shrink-0" />
-                  <span>{selectedDeveloper.officeAddress}</span>
+                  <span>{selectedDeveloper.address}</span>
                 </p>
               )}
               {selectedDeveloper.officeHours && (
@@ -1224,25 +1221,30 @@ export function LotMapView({
                   <span>{selectedDeveloper.officeHours}</span>
                 </p>
               )}
-              {hasValidCoordinates(selectedDeveloper.officeLat, selectedDeveloper.officeLng) && (
+              {hasValidCoordinates(selectedDeveloper.centerLat, selectedDeveloper.centerLng) && (
                 <p className="font-mono text-[10px] text-[#64748B] tabular-nums pl-5">
-                  {selectedDeveloper.officeLat!.toFixed(6)}, {selectedDeveloper.officeLng!.toFixed(6)}
+                  {selectedDeveloper.centerLat.toFixed(6)}, {selectedDeveloper.centerLng.toFixed(6)}
                 </p>
               )}
             </div>
 
-            {devProjects.length > 0 && (
+            {devLocations.length > 0 && (
               <div className="border-t border-[#E2E6E1] pt-2.5 text-xs">
-                <p className="text-[11px] font-medium text-[#64748B] mb-1">Proyek terkait:</p>
+                <p className="text-[11px] font-medium text-[#64748B] mb-1">Lokasi proyek:</p>
                 <div className="flex flex-wrap gap-1.5">
-                  {devProjects.map((proj) => (
+                  {devLocations.map((loc) => (
                     <button
-                      key={proj.id}
+                      key={loc.id}
                       type="button"
-                      onClick={() => handleSelectProject(proj.id)}
+                      onClick={() => {
+                        onChangeProject(selectedDeveloper.id);
+                        setClusterFilter(loc.id);
+                        setSelectedDeveloperId(null);
+                        flyToLocation(loc.centerLng, loc.centerLat, loc.defaultZoom);
+                      }}
                       className="px-2 py-1 text-[11px] font-medium text-[#0F172A] bg-[#F0F3F0] hover:bg-[#EAF1ED] hover:text-[#244235] rounded-md transition-colors"
                     >
-                      {proj.name}
+                      {loc.name}
                     </button>
                   ))}
                 </div>

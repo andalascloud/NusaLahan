@@ -426,8 +426,8 @@ export function GeoImportModal({
                   >
                     <Globe className="w-4 h-4 shrink-0 mt-0.5" />
                     <div>
-                      <p className="text-xs font-semibold">Semua Proyek & Cluster (Global)</p>
-                      <p className="text-[11px] opacity-80">Import sekali untuk seluruh peta & cluster</p>
+                      <p className="text-xs font-semibold">Semua Pengembang & Lokasi Proyek (Global)</p>
+                      <p className="text-[11px] opacity-80">Import sekali untuk seluruh peta & lokasi proyek</p>
                     </div>
                   </button>
                   <button
@@ -441,8 +441,8 @@ export function GeoImportModal({
                   >
                     <Layers className="w-4 h-4 shrink-0 mt-0.5" />
                     <div>
-                      <p className="text-xs font-semibold">Proyek Tertentu</p>
-                      <p className="text-[11px] opacity-80">Hanya tampil di satu proyek pilihan</p>
+                      <p className="text-xs font-semibold">Pengembang Tertentu</p>
+                      <p className="text-[11px] opacity-80">Hanya tampil di satu pengembang pilihan</p>
                     </div>
                   </button>
                 </div>
@@ -451,7 +451,7 @@ export function GeoImportModal({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
                 {layerScope === 'project' && (
                   <div>
-                    <label className="block text-xs font-medium text-[#475569] mb-1.5">Proyek Tujuan</label>
+                    <label className="block text-xs font-medium text-[#475569] mb-1.5">Pengembang Tujuan</label>
                     <select
                       value={projectId}
                       onChange={(e) => setProjectId(e.target.value)}
@@ -503,7 +503,7 @@ export function GeoImportModal({
                 </div>
                 {extStatus?.osm2pgsql.detected ? (
                   <div className="text-xs text-[#244235] bg-[#EAF1ED] border border-[#C6D8CE] rounded-md px-3 py-2">
-                    Tabel <span className="font-mono font-semibold">osm2pgsql</span> terdeteksi otomatis dan langsung disajikan oleh server tile MVT untuk semua proyek & cluster:
+                    Tabel <span className="font-mono font-semibold">osm2pgsql</span> terdeteksi otomatis dan langsung disajikan oleh server tile MVT untuk semua pengembang & lokasi proyek:
                     <span className="font-mono block mt-1">
                       {[
                         extStatus.osm2pgsql.line ? 'planet_osm_line ✓' : null,
@@ -545,7 +545,7 @@ export function GeoImportModal({
 {OSM2PGSQL_CMD}
                 </pre>
                 <p className="text-[11px] text-[#64748B]">
-                  Tambahkan <span className="font-mono">-e PGPASSWORD</span> di <span className="font-mono">docker run</span> agar kata sandi terbaca tanpa tertulis di histori shell. Setelah selesai, klik <strong>Periksa Ulang</strong> — peta akan otomatis menampilkan jalan, nama jalan, bangunan, air, dan lahan untuk seluruh proyek & cluster.
+                  Tambahkan <span className="font-mono">-e PGPASSWORD</span> di <span className="font-mono">docker run</span> agar kata sandi terbaca tanpa tertulis di histori shell. Setelah selesai, klik <strong>Periksa Ulang</strong> — peta akan otomatis menampilkan jalan, nama jalan, bangunan, air, dan lahan untuk seluruh pengembang & lokasi proyek.
                 </p>
               </div>
             </div>

@@ -1655,7 +1655,7 @@ export function AdminMapEditorTab({
     const name = quickClusterForm.name.trim();
     const code = quickClusterForm.code.trim().toUpperCase() || name.slice(0, 4).toUpperCase();
     if (!name) {
-      setQuickCreateError('Nama cluster wajib diisi.');
+      setQuickCreateError('Nama lokasi proyek wajib diisi.');
       return;
     }
     setSavingQuickCluster(true);
@@ -1676,7 +1676,7 @@ export function AdminMapEditorTab({
       setQuickClusterForm({ name: '', code: '' });
       setShowQuickCluster(false);
     } catch (err) {
-      setQuickCreateError(err instanceof Error ? err.message : 'Gagal membuat cluster baru.');
+      setQuickCreateError(err instanceof Error ? err.message : 'Gagal membuat lokasi proyek baru.');
     } finally {
       setSavingQuickCluster(false);
     }
@@ -1725,7 +1725,7 @@ export function AdminMapEditorTab({
     const clusterId = newLotForm.clusterId || projectClusters[0]?.id || clusters[0]?.id || '';
     const houseTypeId = newLotForm.houseTypeId || projectHouseTypes[0]?.id || houseTypes[0]?.id || '';
     if (!clusterId || !houseTypeId) {
-      setQuickCreateError('Pilih atau buat Cluster dan Tipe Rumah terlebih dahulu.');
+      setQuickCreateError('Pilih atau buat Lokasi Proyek dan Tipe Rumah terlebih dahulu.');
       return;
     }
     const cleaned = clonePoints(drawPoints);
@@ -2684,7 +2684,7 @@ export function AdminMapEditorTab({
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
                   <div className="flex items-center justify-between mb-1">
-                    <label className="text-[#475569] font-medium">Cluster</label>
+                    <label className="text-[#475569] font-medium">Lokasi Proyek</label>
                     {onSaveCluster && (
                       <button
                         type="button"
@@ -2704,17 +2704,17 @@ export function AdminMapEditorTab({
                     className="w-full px-2.5 py-2 border border-[#E2E6E1] rounded-lg bg-white"
                   >
                     {projectClusters.length === 0 && otherClusters.length === 0 && (
-                      <option value="">— Belum ada cluster —</option>
+                      <option value="">— Belum ada lokasi proyek —</option>
                     )}
                     {projectClusters.length > 0 && (
-                      <optgroup label="Proyek Ini">
+                      <optgroup label="Pengembang Ini">
                         {projectClusters.map((c) => (
                           <option key={c.id} value={c.id}>{c.name}</option>
                         ))}
                       </optgroup>
                     )}
                     {otherClusters.length > 0 && (
-                      <optgroup label="Proyek Lain">
+                      <optgroup label="Pengembang Lain">
                         {otherClusters.map((c) => (
                           <option key={c.id} value={c.id}>{c.name} ({c.code})</option>
                         ))}
@@ -2754,14 +2754,14 @@ export function AdminMapEditorTab({
                       <option value="">— Belum ada tipe rumah —</option>
                     )}
                     {projectHouseTypes.length > 0 && (
-                      <optgroup label="Proyek Ini">
+                      <optgroup label="Pengembang Ini">
                         {projectHouseTypes.map((h) => (
                           <option key={h.id} value={h.id}>{h.name}</option>
                         ))}
                       </optgroup>
                     )}
                     {otherHouseTypes.length > 0 && (
-                      <optgroup label="Proyek Lain">
+                      <optgroup label="Pengembang Lain">
                         {otherHouseTypes.map((h) => (
                           <option key={h.id} value={h.id}>{h.name} ({h.code})</option>
                         ))}
@@ -2773,11 +2773,11 @@ export function AdminMapEditorTab({
 
               {showQuickCluster && onSaveCluster && (
                 <div className="p-3 bg-[#F7F8F6] border border-[#E2E6E1] rounded-lg space-y-2">
-                  <p className="text-[11px] font-semibold text-[#0F172A]">Buat Cluster Baru</p>
+                  <p className="text-[11px] font-semibold text-[#0F172A]">Buat Lokasi Proyek Baru</p>
                   <div className="grid grid-cols-3 gap-2">
                     <input
                       type="text"
-                      placeholder="Nama cluster"
+                      placeholder="Nama lokasi proyek"
                       value={quickClusterForm.name}
                       onChange={(e) => setQuickClusterForm((f) => ({ ...f, name: e.target.value }))}
                       className="col-span-2 px-2.5 py-1.5 bg-white border border-[#E2E6E1] rounded-md"
@@ -2797,7 +2797,7 @@ export function AdminMapEditorTab({
                       onClick={() => void handleQuickCreateCluster()}
                       className="px-3 py-1 bg-[#3D6B57] text-white rounded-md font-medium disabled:opacity-60"
                     >
-                      {savingQuickCluster ? 'Menyimpan...' : 'Simpan Cluster'}
+                      {savingQuickCluster ? 'Menyimpan...' : 'Simpan Lokasi'}
                     </button>
                   </div>
                 </div>
@@ -2965,7 +2965,7 @@ export function AdminMapEditorTab({
             <div className="p-5 space-y-3 text-xs max-h-[70vh] overflow-y-auto">
               <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[#475569] font-medium mb-1">Cluster</label>
+                  <label className="block text-[#475569] font-medium mb-1">Lokasi Proyek</label>
                   <select
                     value={editInfoForm.clusterId}
                     onChange={(e) => setEditInfoForm((f) => ({ ...f, clusterId: e.target.value }))}
@@ -3214,7 +3214,7 @@ export function AdminMapEditorTab({
               </div>
               <div className="px-3 py-2.5 bg-[#EAF1ED] border border-[#C6D8CE] rounded-lg text-[11px] text-[#244235] leading-relaxed">
                 Disimpan otomatis ke layer <strong>Jalan Buatan (Global)</strong> sehingga tampil di
-                seluruh proyek dan cluster.
+                seluruh pengembang dan lokasi proyek.
               </div>
               {roadError && (
                 <p className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-md px-2.5 py-1.5">

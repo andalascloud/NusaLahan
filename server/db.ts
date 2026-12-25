@@ -3,7 +3,6 @@ import pg from 'pg';
 import {
   INITIAL_CLUSTERS,
   INITIAL_CUSTOM_LAYERS,
-  INITIAL_DEVELOPERS,
   INITIAL_HOUSE_TYPES,
   INITIAL_LOTS,
   INITIAL_PROJECTS,
@@ -184,25 +183,8 @@ ALTER TABLE users ADD COLUMN IF NOT EXISTS address TEXT;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS lat DOUBLE PRECISION;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS lng DOUBLE PRECISION;
 
-CREATE TABLE IF NOT EXISTS developers (
-  id TEXT PRIMARY KEY,
-  name TEXT NOT NULL,
-  contact_person TEXT,
-  whatsapp TEXT,
-  phone TEXT,
-  email TEXT,
-  website TEXT,
-  office_address TEXT,
-  office_hours TEXT,
-  office_lat DOUBLE PRECISION,
-  office_lng DOUBLE PRECISION,
-  created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
-  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-);
-
 CREATE TABLE IF NOT EXISTS projects (
   id TEXT PRIMARY KEY,
-  developer_id TEXT REFERENCES developers(id) ON DELETE SET NULL,
   name TEXT NOT NULL,
   city TEXT NOT NULL,
   address TEXT,
@@ -211,12 +193,22 @@ CREATE TABLE IF NOT EXISTS projects (
   center_lat DOUBLE PRECISION NOT NULL,
   default_zoom DOUBLE PRECISION NOT NULL DEFAULT 15.5,
   hero_image TEXT,
+  contact_person TEXT,
+  whatsapp TEXT,
+  phone TEXT,
+  email TEXT,
+  website TEXT,
+  office_hours TEXT,
   highlights JSONB NOT NULL DEFAULT '[]'::jsonb,
   created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
   updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
-ALTER TABLE projects ADD COLUMN IF NOT EXISTS developer_id TEXT REFERENCES developers(id) ON DELETE SET NULL;
-CREATE INDEX IF NOT EXISTS idx_projects_developer ON projects(developer_id);
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS contact_person TEXT;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS whatsapp TEXT;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS phone TEXT;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS email TEXT;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS website TEXT;
+ALTER TABLE projects ADD COLUMN IF NOT EXISTS office_hours TEXT;
 
 CREATE TABLE IF NOT EXISTS clusters (
   id TEXT PRIMARY KEY,
@@ -385,37 +377,15 @@ CREATE TABLE IF NOT EXISTS site_pages (
 `;
 
 export async function seedDefaultCatalog(client: pg.PoolClient, adminUid = 'system'): Promise<void> {
-  for (const d of INITIAL_DEVELOPERS) {
-    await client.query(
-      `INSERT INTO developers (
-        id, name, contact_person, whatsapp, phone, email, website,
-        office_address, office_hours, office_lat, office_lng
-      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-      ON CONFLICT (id) DO NOTHING`,
-      [
-        d.id,
-        d.name,
-        d.contactPerson ?? null,
-        d.whatsapp ?? null,
-        d.phone ?? null,
-        d.email ?? null,
-        d.website ?? null,
-        d.officeAddress ?? null,
-        d.officeHours ?? null,
-        d.officeLat ?? null,
-        d.officeLng ?? null,
-      ],
-    );
-  }
-
   for (const p of INITIAL_PROJECTS) {
     await client.query(
-      `INSERT INTO projects (id, developer_id, name, city, address, description, center_lng, center_lat, default_zoom, hero_image, highlights)
-       VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb)
-       ON CONFLICT (id) DO NOTHING`,
+      `INSERT INTO projects (
+        id, name, city, address, description, center_lng, center_lat, default_zoom, hero_image,
+        contact_person, whatsapp, phone, email, website, office_hours, highlights
+      ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb)
+      ON CONFLICT (id) DO NOTHING`,
       [
         p.id,
-        p.developerId ?? null,
         p.name,
         p.city,
         p.address ?? null,
@@ -424,6 +394,12 @@ export async function seedDefaultCatalog(client: pg.PoolClient, adminUid = 'syst
         p.centerLat,
         p.defaultZoom,
         p.heroImage ?? null,
+        p.contactPerson ?? null,
+        p.whatsapp ?? null,
+        p.phone ?? null,
+        p.email ?? null,
+        p.website ?? null,
+        p.officeHours ?? null,
         JSON.stringify(p.highlights ?? []),
       ],
     );
@@ -650,37 +626,26 @@ export async function initDatabase(): Promise<void> {
     if (Number(projCount.rows[0]?.cnt ?? '0') === 0) {
       await seedDefaultCatalog(client, 'system');
     } else {
-      const devCount = await client.query<{ cnt: string }>('SELECT COUNT(*)::text AS cnt FROM developers');
-      if (Number(devCount.rows[0]?.cnt ?? '0') === 0) {
-        for (const d of INITIAL_DEVELOPERS) {
-          await client.query(
-            `INSERT INTO developers (
-              id, name, contact_person, whatsapp, phone, email, website,
-              office_address, office_hours, office_lat, office_lng
-            ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-            ON CONFLICT (id) DO NOTHING`,
-            [
-              d.id,
-              d.name,
-              d.contactPerson ?? null,
-              d.whatsapp ?? null,
-              d.phone ?? null,
-              d.email ?? null,
-              d.website ?? null,
-              d.officeAddress ?? null,
-              d.officeHours ?? null,
-              d.officeLat ?? null,
-              d.officeLng ?? null,
-            ],
-          );
-        }
-        for (const p of INITIAL_PROJECTS) {
-          if (!p.developerId) continue;
-          await client.query(
-            `UPDATE projects SET developer_id = $2 WHERE id = $1 AND developer_id IS NULL`,
-            [p.id, p.developerId],
-          );
-        }
+      for (const p of INITIAL_PROJECTS) {
+        await client.query(
+          `UPDATE projects SET
+             contact_person = COALESCE(contact_person, $2),
+             whatsapp = COALESCE(whatsapp, $3),
+             phone = COALESCE(phone, $4),
+             email = COALESCE(email, $5),
+             website = COALESCE(website, $6),
+             office_hours = COALESCE(office_hours, $7)
+           WHERE id = $1`,
+          [
+            p.id,
+            p.contactPerson ?? null,
+            p.whatsapp ?? null,
+            p.phone ?? null,
+            p.email ?? null,
+            p.website ?? null,
+            p.officeHours ?? null,
+          ],
+        );
       }
     }
 

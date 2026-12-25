@@ -192,7 +192,7 @@ export function HouseTypesTab({
     const name = form.name.trim();
     const code = form.code.trim().toUpperCase();
     if (!form.projectId) {
-      setFormError('Pilih proyek terlebih dahulu.');
+      setFormError('Pilih pengembang terlebih dahulu.');
       return;
     }
     if (!name || !code) {
@@ -258,10 +258,10 @@ export function HouseTypesTab({
           <select
             value={projectFilter}
             onChange={(e) => onChangeProjectFilter(e.target.value)}
-            aria-label="Filter proyek tipe rumah"
+            aria-label="Filter pengembang tipe rumah"
             className="px-3 py-2 text-xs font-medium bg-white border border-[#E2E6E1] rounded-lg text-[#0F172A]"
           >
-            <option value="all">Semua Proyek ({projects.length})</option>
+            <option value="all">Semua Pengembang ({projects.length})</option>
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
                 {p.name}
@@ -272,10 +272,10 @@ export function HouseTypesTab({
           <select
             value={clusterFilter}
             onChange={(e) => setClusterFilter(e.target.value)}
-            aria-label="Filter cluster tipe rumah"
+            aria-label="Filter lokasi proyek tipe rumah"
             className="px-3 py-2 text-xs font-medium bg-white border border-[#E2E6E1] rounded-lg text-[#0F172A]"
           >
-            <option value="all">Semua Cluster ({availableClusters.length})</option>
+            <option value="all">Semua Lokasi Proyek ({availableClusters.length})</option>
             {availableClusters.map((c) => (
               <option key={c.id} value={c.id}>
                 {c.name} ({c.code})
@@ -299,7 +299,7 @@ export function HouseTypesTab({
                 onChange={(e) => setShowUnusedInCluster(e.target.checked)}
                 className="accent-[#3D6B57]"
               />
-              Sertakan tipe lain di proyek ini
+              Sertakan tipe lain di pengembang ini
             </label>
           )}
         </div>
@@ -346,7 +346,7 @@ export function HouseTypesTab({
               <thead className="bg-[#F7F8F6] text-[#475569] border-b border-[#E2E6E1]">
                 <tr>
                   <th className="text-left px-4 py-3 font-medium">Kode & Nama Tipe</th>
-                  <th className="text-left px-4 py-3 font-medium">Proyek</th>
+                  <th className="text-left px-4 py-3 font-medium">Pengembang</th>
                   <th className="text-right px-4 py-3 font-medium">LB / LT</th>
                   <th className="text-left px-4 py-3 font-medium">Spesifikasi</th>
                   <th className="text-right px-4 py-3 font-medium">Harga Dasar</th>
@@ -393,7 +393,7 @@ export function HouseTypesTab({
                       <td className="px-4 py-3">
                         <div className="font-medium text-[#0F172A]">{proj?.name ?? ht.projectId}</div>
                         <div className="text-[11px] text-[#64748B] truncate max-w-[180px]">
-                          {clusterNames.length > 0 ? clusterNames.join(' · ') : 'Belum dipakai cluster'}
+                          {clusterNames.length > 0 ? clusterNames.join(' · ') : 'Belum dipakai lokasi proyek'}
                         </div>
                       </td>
                       <td className="px-4 py-3 text-right font-mono tabular-nums text-[#0F172A] whitespace-nowrap">
@@ -477,7 +477,7 @@ export function HouseTypesTab({
 
             <div className="p-6 space-y-4 text-xs">
               <div>
-                <label className="block font-medium text-[#475569] mb-1">Proyek</label>
+                <label className="block font-medium text-[#475569] mb-1">Pengembang</label>
                 <select
                   required
                   value={form.projectId}

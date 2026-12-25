@@ -7,7 +7,6 @@ import {
   createUserApi,
   deleteClusterApi,
   deleteCustomLayerApi,
-  deleteDeveloperApi,
   deleteHouseTypeApi,
   deleteLotApi,
   deleteProjectApi,
@@ -21,7 +20,6 @@ import {
   refreshDefaultOsmBrightLayersApi,
   saveClusterApi,
   saveCustomLayerApi,
-  saveDeveloperApi,
   saveHouseTypeApi,
   saveLotApi,
   saveProjectApi,
@@ -42,7 +40,6 @@ import type {
   BookingStatus,
   Cluster,
   CustomLayer,
-  Developer,
   FinancialTransaction,
   HouseType,
   KprSchemeSnapshot,
@@ -78,7 +75,6 @@ function AppShell() {
   const [showAuthModal, setShowAuthModal] = useState(false);
 
   // Catalog & PostGIS/Redis state
-  const [developers, setDevelopers] = useState<Developer[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [clusters, setClusters] = useState<Cluster[]>([]);
   const [houseTypes, setHouseTypes] = useState<HouseType[]>([]);
@@ -128,7 +124,6 @@ function AppShell() {
     setCatalogLoading(true);
     try {
       const bundle = await fetchCatalogBundle();
-      setDevelopers(bundle.developers ?? []);
       setProjects(bundle.projects);
       setClusters(bundle.clusters);
       setHouseTypes(bundle.houseTypes);
@@ -229,7 +224,7 @@ function AppShell() {
     if (res.bbox) setPendingBounds(res.bbox);
     showToast(
       'success',
-      `${res.layers.length} layer OSM Bright (${res.totalFeatures} fitur) berhasil disimpan ke PostGIS${params.isGlobal === false ? '' : ' (Global untuk semua proyek)'} & Redis diperbarui.`,
+      `${res.layers.length} layer OSM Bright (${res.totalFeatures} fitur) berhasil disimpan ke PostGIS${params.isGlobal === false ? '' : ' (Global untuk semua pengembang)'} & Redis diperbarui.`,
     );
     return { layers: res.layers, totalFeatures: res.totalFeatures, bbox: res.bbox };
   };
@@ -463,35 +458,6 @@ function AppShell() {
     }
   };
 
-  const handleSaveDeveloper = async (
-    developer: Omit<Developer, 'createdAt' | 'updatedAt'>,
-  ): Promise<Developer> => {
-    let saved: Developer = developer as Developer;
-    if (isPersisted && userProfile) {
-      saved = await saveDeveloperApi(developer);
-    }
-    setDevelopers((prev) => {
-      const exists = prev.some((d) => d.id === saved.id);
-      return exists ? prev.map((d) => (d.id === saved.id ? saved : d)) : [...prev, saved];
-    });
-    showToast('success', `Pengembang "${saved.name}" berhasil disimpan.`);
-    return saved;
-  };
-
-  const handleDeleteDeveloper = async (developerId: string, confirmName: string) => {
-    if (isPersisted && userProfile) {
-      await deleteDeveloperApi(developerId, confirmName);
-    }
-    setDevelopers((prev) => prev.filter((d) => d.id !== developerId));
-    setProjects((prev) =>
-      prev.map((p) => (p.developerId === developerId ? { ...p, developerId: null } : p)),
-    );
-    if (focusDeveloperId === developerId) {
-      setFocusDeveloperId(null);
-    }
-    showToast('success', `Pengembang "${confirmName}" berhasil dihapus.`);
-  };
-
   const handleSaveProject = async (project: Omit<Project, 'createdAt' | 'updatedAt'>) => {
     try {
       if (isPersisted) {
@@ -503,9 +469,9 @@ function AppShell() {
           ? prev.map((p) => (p.id === project.id ? { ...p, ...project } : p))
           : [...prev, project as Project];
       });
-      showToast('success', `Proyek "${project.name}" berhasil disimpan.`);
+      showToast('success', `Pengembang "${project.name}" berhasil disimpan.`);
     } catch (err) {
-      handleFriendlyError(err, 'Gagal menyimpan data proyek.');
+      handleFriendlyError(err, 'Gagal menyimpan data pengembang.');
     }
   };
 
@@ -530,7 +496,7 @@ function AppShell() {
         ? normalized.map((c) => (c.id === saved.id ? saved : c))
         : [...normalized, saved];
     });
-    showToast('success', `Cluster "${saved.name}" berhasil disimpan.`);
+    showToast('success', `Lokasi proyek "${saved.name}" berhasil disimpan.`);
     return saved;
   };
 
@@ -554,10 +520,13 @@ function AppShell() {
     if (selectedLotId && lots.some((l) => l.id === selectedLotId && l.projectId === projectId)) {
       setSelectedLotId(null);
     }
+    if (focusDeveloperId === projectId) {
+      setFocusDeveloperId(null);
+    }
     if (activeProjectId === projectId) {
       setActiveProjectId(remainingProjects[0]?.id ?? '');
     }
-    showToast('success', `Proyek "${confirmName}" beserta seluruh data terkait berhasil dihapus.`);
+    showToast('success', `Pengembang "${confirmName}" beserta seluruh data terkait berhasil dihapus.`);
   };
 
   const handleDeleteCluster = async (clusterId: string, confirmName: string) => {
@@ -573,7 +542,7 @@ function AppShell() {
     if (selectedLotId && deletedLotIds.has(selectedLotId)) {
       setSelectedLotId(null);
     }
-    showToast('success', `Cluster "${confirmName}" beserta kavling terkait berhasil dihapus.`);
+    showToast('success', `Lokasi proyek "${confirmName}" beserta kavling terkait berhasil dihapus.`);
   };
 
   const handleSaveHouseType = async (
@@ -1035,7 +1004,6 @@ function AppShell() {
           </div>
         ) : view === 'map' ? (
           <LotMapView
-            developers={developers}
             projects={projects}
             clusters={clusters}
             houseTypes={houseTypes}
@@ -1124,7 +1092,6 @@ function AppShell() {
           />
         ) : !canAccessDashboard ? (
           <LotMapView
-            developers={developers}
             projects={projects}
             clusters={clusters}
             houseTypes={houseTypes}
@@ -1167,7 +1134,6 @@ function AppShell() {
         ) : (
           <AdminDashboardView
             userProfile={userProfile}
-            developers={developers}
             projects={projects}
             clusters={clusters}
             houseTypes={houseTypes}
@@ -1185,11 +1151,10 @@ function AppShell() {
             onSeedDatabase={handleSeedDatabase}
             onSaveLot={handleSaveLot}
             onDeleteLot={handleDeleteLot}
-            onSaveDeveloper={handleSaveDeveloper}
-            onDeleteDeveloper={handleDeleteDeveloper}
-            onFocusDeveloperOnMap={(devId) => {
+            onFocusDeveloperOnMap={(projId) => {
+              setActiveProjectId(projId);
               setSelectedLotId(null);
-              setFocusDeveloperId(devId);
+              setFocusDeveloperId(projId);
               setView('map');
             }}
             onSaveProject={handleSaveProject}
@@ -1222,7 +1187,7 @@ function AppShell() {
       {view !== 'map' && (
         <footer className="no-print border-t border-[#E2E6E1] bg-white px-4 lg:px-8 py-6 mt-12">
           <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#64748B]">
-            <span>© 2026 NusaLahan. Platform properti multi-proyek berbasis PostGIS & peta vektor.</span>
+            <span>© 2026 NusaLahan. Platform properti multi-pengembang berbasis PostGIS & peta vektor.</span>
             <nav aria-label="Tautan informasi dan kebijakan" className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
               {infoNavItems.map((item, idx) => (
                 <span key={item.id} className="inline-flex items-center gap-3">

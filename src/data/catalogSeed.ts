@@ -1,7 +1,6 @@
 import type {
   Cluster,
   CustomLayer,
-  Developer,
   HouseType,
   LngLatPoint,
   Lot,
@@ -53,52 +52,9 @@ function lineMeters(
   }));
 }
 
-export const INITIAL_DEVELOPERS: Developer[] = [
-  {
-    id: 'dev-nusaland-sentul',
-    name: 'PT NusaLahan Graha Sentul',
-    contactPerson: 'Budi Santoso',
-    whatsapp: '6281234567801',
-    phone: '021-87965401',
-    email: 'sentul@nusalahan.id',
-    website: 'https://nusalahan.id',
-    officeAddress: 'Marketing Gallery Sentul Asri, Jl. Boulevard Sentul Raya KM 4, Babakan Madang, Bogor',
-    officeHours: 'Senin - Minggu, 09.00 - 17.00 WIB',
-    officeLat: -6.5653,
-    officeLng: 106.8535,
-  },
-  {
-    id: 'dev-parahyangan-hunian',
-    name: 'PT Parahyangan Hunian Lestari',
-    contactPerson: 'Rina Wijaya',
-    whatsapp: '6281234567802',
-    phone: '022-2508912',
-    email: 'bandung@nusalahan.id',
-    website: 'https://nusalahan.id',
-    officeAddress: 'Galeri Pemasaran Dago Atas, Jl. Ir. H. Juanda Utara No. 88, Cimenyan, Bandung',
-    officeHours: 'Senin - Sabtu, 08.30 - 17.00 WIB',
-    officeLat: -6.8629,
-    officeLng: 107.6232,
-  },
-  {
-    id: 'dev-mataram-karya',
-    name: 'PT Mataram Karya Properti',
-    contactPerson: 'Hendra Pratama',
-    whatsapp: '6281234567803',
-    phone: '0274-558210',
-    email: 'jogja@nusalahan.id',
-    website: 'https://nusalahan.id',
-    officeAddress: 'Kantor Pemasaran Sleman Courtyard, Jl. Palagan Tentara Pelajar KM 9, Ngaglik, Sleman',
-    officeHours: 'Senin - Minggu, 09.00 - 16.30 WIB',
-    officeLat: -7.7166,
-    officeLng: 110.3811,
-  },
-];
-
 export const INITIAL_PROJECTS: Project[] = [
   {
     id: 'proj-sentul-asri',
-    developerId: 'dev-nusaland-sentul',
     name: 'Sentul Asri Park',
     city: 'Bogor',
     address: 'Jl. Boulevard Sentul Raya KM 4, Babakan Madang, Kab. Bogor',
@@ -108,6 +64,12 @@ export const INITIAL_PROJECTS: Project[] = [
     centerLat: -6.5642,
     defaultZoom: 17.2,
     heroImage: IMG_MASTERPLAN,
+    contactPerson: 'Budi Santoso',
+    whatsapp: '6281234567801',
+    phone: '021-87965401',
+    email: 'sentul@nusalahan.id',
+    website: 'https://nusalahan.id',
+    officeHours: 'Senin - Minggu, 09.00 - 17.00 WIB',
     highlights: [
       'Akses 8 menit ke Tol Sentul Selatan',
       '40% ruang terbuka hijau & jalur lari',
@@ -117,7 +79,6 @@ export const INITIAL_PROJECTS: Project[] = [
   },
   {
     id: 'proj-dago-veranda',
-    developerId: 'dev-parahyangan-hunian',
     name: 'Dago Veranda Residence',
     city: 'Bandung',
     address: 'Jl. Ir. H. Juanda Utara No. 88, Cimenyan, Bandung',
@@ -127,6 +88,12 @@ export const INITIAL_PROJECTS: Project[] = [
     centerLat: -6.8638,
     defaultZoom: 17.2,
     heroImage: IMG_MAHIKA,
+    contactPerson: 'Rina Wijaya',
+    whatsapp: '6281234567802',
+    phone: '022-2508912',
+    email: 'bandung@nusalahan.id',
+    website: 'https://nusalahan.id',
+    officeHours: 'Senin - Sabtu, 08.30 - 17.00 WIB',
     highlights: [
       'Ketinggian 820 mdpl dengan udara sejuk',
       'Dekat pusat pendidikan & kafe Dago Atas',
@@ -136,16 +103,21 @@ export const INITIAL_PROJECTS: Project[] = [
   },
   {
     id: 'proj-sleman-courtyard',
-    developerId: 'dev-mataram-karya',
     name: 'Sleman Courtyard Homes',
     city: 'Yogyakarta',
     address: 'Jl. Palagan Tentara Pelajar KM 9, Ngaglik, Sleman',
     description:
-      'Cluster paviliun satu dan dua lantai bernuansa tenang di koridor utara Yogyakarta dengan taman privat di setiap unit dan akses mudah ke kampus serta pusat kota.',
+      'Kawasan paviliun satu dan dua lantai bernuansa tenang di koridor utara Yogyakarta dengan taman privat di setiap unit dan akses mudah ke kampus serta pusat kota.',
     centerLng: 110.3822,
     centerLat: -7.7176,
     defaultZoom: 17.3,
     heroImage: IMG_ARUNIKA,
+    contactPerson: 'Hendra Pratama',
+    whatsapp: '6281234567803',
+    phone: '0274-558210',
+    email: 'jogja@nusalahan.id',
+    website: 'https://nusalahan.id',
+    officeHours: 'Senin - Minggu, 09.00 - 16.30 WIB',
     highlights: [
       '12 menit menuju Kampus UGM',
       'Konsep inner courtyard di tiap hunian',
@@ -159,9 +131,9 @@ export const INITIAL_CLUSTERS: Cluster[] = [
   {
     id: 'cls-sentul-sage',
     projectId: 'proj-sentul-asri',
-    name: 'Cluster Sage Grove',
+    name: 'Sage Grove',
     code: 'SG',
-    description: 'Cluster utama berhadapan langsung dengan taman linier dan clubhouse.',
+    description: 'Lokasi proyek utama berhadapan langsung dengan taman linier dan clubhouse.',
     centerLng: 106.8543,
     centerLat: -6.5641,
     defaultZoom: 17.6,
@@ -170,7 +142,7 @@ export const INITIAL_CLUSTERS: Cluster[] = [
   {
     id: 'cls-sentul-teak',
     projectId: 'proj-sentul-asri',
-    name: 'Cluster Teak Terrace',
+    name: 'Teak Terrace',
     code: 'TT',
     description: 'Deretan kavling sudut dan premium dengan akses jalur pedestrian hijau.',
     centerLng: 106.8555,
@@ -181,7 +153,7 @@ export const INITIAL_CLUSTERS: Cluster[] = [
   {
     id: 'cls-dago-pine',
     projectId: 'proj-dago-veranda',
-    name: 'Cluster Pine Ridge',
+    name: 'Pine Ridge',
     code: 'PR',
     description: 'Kavling menghadap lembah pinus dengan kontur berundak yang tertata.',
     centerLng: 107.6245,
@@ -192,7 +164,7 @@ export const INITIAL_CLUSTERS: Cluster[] = [
   {
     id: 'cls-sleman-atrium',
     projectId: 'proj-sleman-courtyard',
-    name: 'Cluster Atrium Utara',
+    name: 'Atrium Utara',
     code: 'AU',
     description: 'Hunian paviliun kompak dengan halaman tengah hijau dan carport luas.',
     centerLng: 110.3822,
@@ -362,7 +334,7 @@ function buildGridLots(params: {
         notes:
           c === 0 || c === params.cols - 1
             ? 'Posisi sudut dekat taman pedestrian kawasan.'
-            : 'Hadap jalan utama cluster dengan lebar ROW 8 meter.',
+            : 'Hadap jalan utama kawasan dengan lebar ROW 8 meter.',
         polygonPoints,
         centroidLng: centroid.lng,
         centroidLat: centroid.lat,

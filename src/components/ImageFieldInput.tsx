@@ -68,7 +68,7 @@ export function ImageFieldInput({
   value,
   onChange,
   aspectClass = 'aspect-[16/9]',
-  placeholder = 'https://contoh.id/foto-proyek.jpg atau /src/assets/...',
+  placeholder = 'https://contoh.id/foto-pengembang.jpg atau /src/assets/...',
 }: ImageFieldInputProps) {
   const fileInputRef = useRef<HTMLInputElement | null>(null);
   const [processing, setProcessing] = useState(false);

@@ -151,9 +151,9 @@ export function BrochureView({
           </p>
         </div>
         <div className="p-5">
-          <p className="text-xs text-[#64748B]">Jumlah Cluster</p>
+          <p className="text-xs text-[#64748B]">Jumlah Lokasi Proyek</p>
           <p className="font-mono text-lg sm:text-xl font-bold tabular-nums text-[#0F172A] mt-1">
-            {projectClusters.length} Cluster
+            {projectClusters.length} Lokasi
           </p>
         </div>
         <div className="p-5">

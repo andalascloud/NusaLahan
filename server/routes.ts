@@ -39,7 +39,6 @@ import type {
   Booking,
   Cluster,
   CustomLayer,
-  Developer,
   FinancialTransaction,
   HouseType,
   Lot,
@@ -81,28 +80,9 @@ function mapUserRow(r: Record<string, unknown>): UserProfile {
   };
 }
 
-function mapDeveloperRow(r: Record<string, unknown>): Developer {
-  return {
-    id: String(r.id),
-    name: String(r.name),
-    contactPerson: r.contact_person ? String(r.contact_person) : undefined,
-    whatsapp: r.whatsapp ? String(r.whatsapp) : undefined,
-    phone: r.phone ? String(r.phone) : undefined,
-    email: r.email ? String(r.email) : undefined,
-    website: r.website ? String(r.website) : undefined,
-    officeAddress: r.office_address ? String(r.office_address) : undefined,
-    officeHours: r.office_hours ? String(r.office_hours) : undefined,
-    officeLat: r.office_lat !== null && r.office_lat !== undefined ? Number(r.office_lat) : null,
-    officeLng: r.office_lng !== null && r.office_lng !== undefined ? Number(r.office_lng) : null,
-    createdAt: r.created_at,
-    updatedAt: r.updated_at,
-  };
-}
-
 function mapProjectRow(r: Record<string, unknown>): Project {
   return {
     id: String(r.id),
-    developerId: r.developer_id ? String(r.developer_id) : null,
     name: String(r.name),
     city: String(r.city),
     address: r.address ? String(r.address) : undefined,
@@ -111,6 +91,12 @@ function mapProjectRow(r: Record<string, unknown>): Project {
     centerLat: Number(r.center_lat),
     defaultZoom: Number(r.default_zoom),
     heroImage: r.hero_image ? String(r.hero_image) : undefined,
+    contactPerson: r.contact_person ? String(r.contact_person) : undefined,
+    whatsapp: r.whatsapp ? String(r.whatsapp) : undefined,
+    phone: r.phone ? String(r.phone) : undefined,
+    email: r.email ? String(r.email) : undefined,
+    website: r.website ? String(r.website) : undefined,
+    officeHours: r.office_hours ? String(r.office_hours) : undefined,
     highlights: Array.isArray(r.highlights) ? (r.highlights as string[]) : [],
     createdAt: r.created_at,
     updatedAt: r.updated_at,
@@ -666,8 +652,7 @@ export function registerApiRoutes(
       }
 
       const pool = getPool();
-      const [devRes, projRes, clsRes, htRes, lotRes, layerRes] = await Promise.all([
-        pool.query('SELECT * FROM developers ORDER BY name ASC'),
+      const [projRes, clsRes, htRes, lotRes, layerRes] = await Promise.all([
         pool.query('SELECT * FROM projects ORDER BY name ASC'),
         pool.query('SELECT * FROM clusters ORDER BY code ASC'),
         pool.query('SELECT * FROM house_types ORDER BY code ASC'),
@@ -676,7 +661,6 @@ export function registerApiRoutes(
       ]);
 
       const payload = {
-        developers: devRes.rows.map(mapDeveloperRow),
         projects: projRes.rows.map(mapProjectRow),
         clusters: clsRes.rows.map(mapClusterRow),
         houseTypes: htRes.rows.map(mapHouseTypeRow),
@@ -829,14 +813,15 @@ export function registerApiRoutes(
     }
   });
 
-  // ---------------- Developers (Admin) ----------------
-  app.put('/api/developers/:id', requireAuth, requireRole(['admin']), async (req, res) => {
+  // ---------------- Pengembang / Projects (Admin) ----------------
+  app.put('/api/projects/:id', requireAuth, requireRole(['admin']), async (req, res) => {
     if (!requireDb(req, res)) return;
     const id = sanitizeId(req.params.id || req.body?.id || '');
     const b = req.body ?? {};
-    const name = String(b.name ?? '').trim().slice(0, 140);
-    if (!name) {
-      res.status(400).json({ error: 'Nama pengembang wajib diisi.' });
+    const name = String(b.name ?? '').trim().slice(0, 120);
+    const city = String(b.city ?? '').trim().slice(0, 80);
+    if (!name || !city) {
+      res.status(400).json({ error: 'Nama pengembang dan kota wajib diisi.' });
       return;
     }
 
@@ -862,125 +847,17 @@ export function registerApiRoutes(
       }
     }
 
-    const rawLat = b.officeLat === '' || b.officeLat === null || b.officeLat === undefined ? null : Number(b.officeLat);
-    const rawLng = b.officeLng === '' || b.officeLng === null || b.officeLng === undefined ? null : Number(b.officeLng);
-    if ((rawLat === null) !== (rawLng === null)) {
-      res.status(400).json({ error: 'Isi kedua nilai Latitude dan Longitude kantor pengembang atau kosongkan keduanya.' });
+    const centerLat = Number(b.centerLat);
+    const centerLng = Number(b.centerLng);
+    if (!Number.isFinite(centerLat) || centerLat < -90 || centerLat > 90) {
+      res.status(400).json({ error: 'Latitude pengembang harus di antara -90 hingga 90.' });
       return;
     }
-    if (rawLat !== null && rawLng !== null) {
-      if (!Number.isFinite(rawLat) || rawLat < -90 || rawLat > 90) {
-        res.status(400).json({ error: 'Latitude kantor pengembang harus di antara -90 hingga 90.' });
-        return;
-      }
-      if (!Number.isFinite(rawLng) || rawLng < -180 || rawLng > 180) {
-        res.status(400).json({ error: 'Longitude kantor pengembang harus di antara -180 hingga 180.' });
-        return;
-      }
-    }
-
-    const contactPerson = b.contactPerson ? String(b.contactPerson).trim().slice(0, 120) : null;
-    const whatsapp = b.whatsapp ? String(b.whatsapp).replace(/[^0-9+\s()-]/g, '').trim().slice(0, 40) : null;
-    const phone = b.phone ? String(b.phone).replace(/[^0-9+\s()-]/g, '').trim().slice(0, 40) : null;
-    const officeAddress = b.officeAddress ? String(b.officeAddress).trim().slice(0, 300) : null;
-    const officeHours = b.officeHours ? String(b.officeHours).trim().slice(0, 120) : null;
-
-    try {
-      const result = await getPool().query(
-        `INSERT INTO developers (
-          id, name, contact_person, whatsapp, phone, email, website,
-          office_address, office_hours, office_lat, office_lng
-        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
-        ON CONFLICT (id) DO UPDATE SET
-          name = EXCLUDED.name,
-          contact_person = EXCLUDED.contact_person,
-          whatsapp = EXCLUDED.whatsapp,
-          phone = EXCLUDED.phone,
-          email = EXCLUDED.email,
-          website = EXCLUDED.website,
-          office_address = EXCLUDED.office_address,
-          office_hours = EXCLUDED.office_hours,
-          office_lat = EXCLUDED.office_lat,
-          office_lng = EXCLUDED.office_lng,
-          updated_at = NOW()
-        RETURNING *`,
-        [
-          id,
-          name,
-          contactPerson || null,
-          whatsapp || null,
-          phone || null,
-          email || null,
-          website,
-          officeAddress || null,
-          officeHours || null,
-          rawLat,
-          rawLng,
-        ],
-      );
-      await bumpCatalogVersion();
-      res.json({ developer: mapDeveloperRow(result.rows[0]) });
-    } catch {
-      res.status(500).json({ error: 'Gagal menyimpan data pengembang.' });
-    }
-  });
-
-  app.delete('/api/developers/:id', requireAuth, requireRole(['admin']), async (req, res) => {
-    if (!requireDb(req, res)) return;
-    const id = req.params.id;
-    const confirmName = String(req.body?.confirmName ?? '').trim();
-    if (!isValidId(id)) {
-      res.status(400).json({ error: 'ID pengembang tidak valid.' });
+    if (!Number.isFinite(centerLng) || centerLng < -180 || centerLng > 180) {
+      res.status(400).json({ error: 'Longitude pengembang harus di antara -180 hingga 180.' });
       return;
     }
-    try {
-      const outcome = await withTransaction(async (client) => {
-        const existing = await client.query<{ id: string; name: string }>(
-          'SELECT id, name FROM developers WHERE id = $1',
-          [id],
-        );
-        if (existing.rowCount === 0) {
-          return { status: 404 as const, error: 'Pengembang tidak ditemukan.' };
-        }
-        const devName = existing.rows[0].name;
-        if (confirmName !== devName.trim()) {
-          return {
-            status: 400 as const,
-            error: `Konfirmasi tidak cocok. Ketik persis "${devName}".`,
-          };
-        }
-        await client.query('UPDATE projects SET developer_id = NULL, updated_at = NOW() WHERE developer_id = $1', [id]);
-        await client.query('DELETE FROM developers WHERE id = $1', [id]);
-        return { status: 200 as const, name: devName };
-      });
-      if (outcome.status !== 200) {
-        res.status(outcome.status).json({ error: outcome.error });
-        return;
-      }
-      await bumpCatalogVersion();
-      res.json({ ok: true, deletedId: id, name: outcome.name });
-    } catch {
-      res.status(500).json({ error: 'Gagal menghapus pengembang.' });
-    }
-  });
 
-  // ---------------- Projects (Admin) ----------------
-  app.put('/api/projects/:id', requireAuth, requireRole(['admin']), async (req, res) => {
-    if (!requireDb(req, res)) return;
-    const id = sanitizeId(req.params.id || req.body?.id || '');
-    const b = req.body ?? {};
-    const name = String(b.name ?? '').trim().slice(0, 120);
-    const city = String(b.city ?? '').trim().slice(0, 80);
-    if (!name || !city) {
-      res.status(400).json({ error: 'Nama proyek dan kota wajib diisi.' });
-      return;
-    }
-    const rawDevId = typeof b.developerId === 'string' ? b.developerId.trim() : '';
-    const developerId = rawDevId ? rawDevId : null;
-    if (developerId && !isValidId(developerId)) {
-      res.status(400).json({ error: 'ID pengembang tidak valid.' });
-      return;
-    }
     const rawHeroImage = typeof b.heroImage === 'string' ? b.heroImage.trim() : '';
     const isSafeHeroImage =
       !rawHeroImage ||
@@ -989,25 +866,26 @@ export function registerApiRoutes(
       rawHeroImage.startsWith('/') ||
       /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(rawHeroImage);
     if (!isSafeHeroImage) {
-      res.status(400).json({ error: 'Format gambar proyek tidak valid. Gunakan URL http/https atau file JPG/PNG/WebP.' });
+      res.status(400).json({ error: 'Format gambar pengembang tidak valid. Gunakan URL http/https atau file JPG/PNG/WebP.' });
       return;
     }
     const heroImage = rawHeroImage
       ? rawHeroImage.slice(0, rawHeroImage.startsWith('data:image/') ? 1_500_000 : 500)
       : null;
+
+    const contactPerson = b.contactPerson ? String(b.contactPerson).trim().slice(0, 120) : null;
+    const whatsapp = b.whatsapp ? String(b.whatsapp).replace(/[^0-9+\s()-]/g, '').trim().slice(0, 40) : null;
+    const phone = b.phone ? String(b.phone).replace(/[^0-9+\s()-]/g, '').trim().slice(0, 40) : null;
+    const officeHours = b.officeHours ? String(b.officeHours).trim().slice(0, 120) : null;
+
     try {
-      if (developerId) {
-        const devCheck = await getPool().query('SELECT id FROM developers WHERE id = $1', [developerId]);
-        if (devCheck.rowCount === 0) {
-          res.status(400).json({ error: 'Pengembang yang dipilih tidak ditemukan.' });
-          return;
-        }
-      }
       const result = await getPool().query(
-        `INSERT INTO projects (id, developer_id, name, city, address, description, center_lng, center_lat, default_zoom, hero_image, highlights)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb)
+        `INSERT INTO projects (
+           id, name, city, address, description, center_lng, center_lat, default_zoom, hero_image,
+           contact_person, whatsapp, phone, email, website, office_hours, highlights
+         )
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13,$14,$15,$16::jsonb)
          ON CONFLICT (id) DO UPDATE SET
-           developer_id = EXCLUDED.developer_id,
            name = EXCLUDED.name,
            city = EXCLUDED.city,
            address = EXCLUDED.address,
@@ -1016,27 +894,38 @@ export function registerApiRoutes(
            center_lat = EXCLUDED.center_lat,
            default_zoom = EXCLUDED.default_zoom,
            hero_image = EXCLUDED.hero_image,
+           contact_person = EXCLUDED.contact_person,
+           whatsapp = EXCLUDED.whatsapp,
+           phone = EXCLUDED.phone,
+           email = EXCLUDED.email,
+           website = EXCLUDED.website,
+           office_hours = EXCLUDED.office_hours,
            highlights = EXCLUDED.highlights,
            updated_at = NOW()
          RETURNING *`,
         [
           id,
-          developerId,
           name,
           city,
           b.address ? String(b.address).slice(0, 240) : null,
           b.description ? String(b.description).slice(0, 1200) : null,
-          Number(b.centerLng) || 100.401205,
-          Number(b.centerLat) || -0.902037,
+          centerLng,
+          centerLat,
           Number(b.defaultZoom) || 15.5,
           heroImage,
+          contactPerson || null,
+          whatsapp || null,
+          phone || null,
+          email || null,
+          website,
+          officeHours || null,
           JSON.stringify(Array.isArray(b.highlights) ? b.highlights.slice(0, 8) : []),
         ],
       );
       await bumpCatalogVersion();
       res.json({ project: mapProjectRow(result.rows[0]) });
     } catch {
-      res.status(500).json({ error: 'Gagal menyimpan proyek.' });
+      res.status(500).json({ error: 'Gagal menyimpan data pengembang.' });
     }
   });
 
@@ -1045,7 +934,7 @@ export function registerApiRoutes(
     const id = req.params.id;
     const confirmName = String(req.body?.confirmName ?? '').trim();
     if (!isValidId(id)) {
-      res.status(400).json({ error: 'ID proyek tidak valid.' });
+      res.status(400).json({ error: 'ID pengembang tidak valid.' });
       return;
     }
     try {
@@ -1055,11 +944,11 @@ export function registerApiRoutes(
           [id],
         );
         const proj = projRes.rows[0];
-        if (!proj) return { status: 404 as const, error: 'Proyek tidak ditemukan.' };
+        if (!proj) return { status: 404 as const, error: 'Pengembang tidak ditemukan.' };
         if (confirmName !== proj.name.trim()) {
           return {
             status: 400 as const,
-            error: 'Nama konfirmasi tidak sesuai dengan nama proyek.',
+            error: 'Nama konfirmasi tidak sesuai dengan nama pengembang.',
           };
         }
 
@@ -1093,7 +982,7 @@ export function registerApiRoutes(
       res.json({ ok: true, id: outcome.deletedId });
     } catch (err) {
       console.error('Delete project error:', err);
-      res.status(500).json({ error: 'Gagal menghapus proyek beserta data terkait.' });
+      res.status(500).json({ error: 'Gagal menghapus pengembang beserta data terkait.' });
     }
   });
 
@@ -1107,7 +996,7 @@ export function registerApiRoutes(
     const code = String(b.code ?? '').trim().slice(0, 32);
     const isDefault = Boolean(b.isDefault);
     if (!isValidId(projectId) || !name || !code) {
-      res.status(400).json({ error: 'Proyek, nama cluster, dan kode cluster wajib diisi.' });
+      res.status(400).json({ error: 'Pengembang, nama lokasi proyek, dan kode lokasi proyek wajib diisi.' });
       return;
     }
     const boundaryPoints = Array.isArray(b.boundaryPoints) && b.boundaryPoints.length >= 3 ? b.boundaryPoints : null;
@@ -1159,7 +1048,7 @@ export function registerApiRoutes(
       res.json({ cluster: saved });
     } catch (err) {
       console.error('Save cluster error:', err);
-      res.status(500).json({ error: 'Gagal menyimpan cluster ke PostgreSQL.' });
+      res.status(500).json({ error: 'Gagal menyimpan lokasi proyek ke PostgreSQL.' });
     }
   });
 
@@ -1168,7 +1057,7 @@ export function registerApiRoutes(
     const id = req.params.id;
     const confirmName = String(req.body?.confirmName ?? '').trim();
     if (!isValidId(id)) {
-      res.status(400).json({ error: 'ID cluster tidak valid.' });
+      res.status(400).json({ error: 'ID lokasi proyek tidak valid.' });
       return;
     }
     try {
@@ -1178,11 +1067,11 @@ export function registerApiRoutes(
           [id],
         );
         const cls = clsRes.rows[0];
-        if (!cls) return { status: 404 as const, error: 'Cluster tidak ditemukan.' };
+        if (!cls) return { status: 404 as const, error: 'Lokasi proyek tidak ditemukan.' };
         if (confirmName !== cls.name.trim()) {
           return {
             status: 400 as const,
-            error: 'Nama konfirmasi tidak sesuai dengan nama cluster.',
+            error: 'Nama konfirmasi tidak sesuai dengan nama lokasi proyek.',
           };
         }
         await client.query(
@@ -1205,7 +1094,7 @@ export function registerApiRoutes(
       res.json({ ok: true, id });
     } catch (err) {
       console.error('Delete cluster error:', err);
-      res.status(500).json({ error: 'Gagal menghapus cluster.' });
+      res.status(500).json({ error: 'Gagal menghapus lokasi proyek.' });
     }
   });
 
@@ -1217,7 +1106,7 @@ export function registerApiRoutes(
     const name = String(b.name ?? '').trim().slice(0, 120);
     const code = String(b.code ?? '').trim().slice(0, 32);
     if (!isValidId(projectId) || !name || !code) {
-      res.status(400).json({ error: 'Proyek, nama tipe rumah, dan kode wajib diisi.' });
+      res.status(400).json({ error: 'Pengembang, nama tipe rumah, dan kode wajib diisi.' });
       return;
     }
     const rawImageUrl = typeof b.imageUrl === 'string' ? b.imageUrl.trim() : '';
@@ -1628,7 +1517,7 @@ export function registerApiRoutes(
     const status = String(b.status ?? 'available');
     const polygonPoints = Array.isArray(b.polygonPoints) ? b.polygonPoints : [];
     if (!isValidId(b.projectId) || !isValidId(b.clusterId) || !isValidId(b.houseTypeId)) {
-      res.status(400).json({ error: 'Relasi proyek, cluster, atau tipe rumah tidak valid.' });
+      res.status(400).json({ error: 'Relasi pengembang, lokasi proyek, atau tipe rumah tidak valid.' });
       return;
     }
     if (!ALLOWED_LOT_STATUS.has(status) || polygonPoints.length < 3 || polygonPoints.length > 60) {
@@ -1740,7 +1629,7 @@ export function registerApiRoutes(
     const isGlobal = Boolean(b.isGlobal);
     const features: StoredMapFeature[] = Array.isArray(b.features) ? b.features.slice(0, 25000) : [];
     if (!isValidId(projectId) || !ALLOWED_LAYER_CATEGORIES.has(category)) {
-      res.status(400).json({ error: 'Proyek atau kategori layer tidak valid.' });
+      res.status(400).json({ error: 'Pengembang atau kategori layer tidak valid.' });
       return;
     }
     const id = sanitizeId(b.id || `layer-${Date.now()}-${Math.floor(Math.random() * 1000)}`);

@@ -42,25 +42,8 @@ export type TransactionType =
   | 'refund';
 export type TransactionStatus = 'pending' | 'verified' | 'rejected';
 
-export interface Developer {
-  id: string;
-  name: string;
-  contactPerson?: string;
-  whatsapp?: string;
-  phone?: string;
-  email?: string;
-  website?: string;
-  officeAddress?: string;
-  officeHours?: string;
-  officeLat?: number | null;
-  officeLng?: number | null;
-  createdAt?: unknown;
-  updatedAt?: unknown;
-}
-
 export interface Project {
   id: string;
-  developerId?: string | null;
   name: string;
   city: string;
   address?: string;
@@ -69,6 +52,12 @@ export interface Project {
   centerLat: number;
   defaultZoom: number;
   heroImage?: string;
+  contactPerson?: string;
+  whatsapp?: string;
+  phone?: string;
+  email?: string;
+  website?: string;
+  officeHours?: string;
   highlights?: string[];
   createdAt?: unknown;
   updatedAt?: unknown;
