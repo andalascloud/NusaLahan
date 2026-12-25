@@ -7,6 +7,7 @@ import {
   createUserApi,
   deleteClusterApi,
   deleteCustomLayerApi,
+  deleteDeveloperApi,
   deleteHouseTypeApi,
   deleteLotApi,
   deleteProjectApi,
@@ -20,6 +21,7 @@ import {
   refreshDefaultOsmBrightLayersApi,
   saveClusterApi,
   saveCustomLayerApi,
+  saveDeveloperApi,
   saveHouseTypeApi,
   saveLotApi,
   saveProjectApi,
@@ -40,6 +42,7 @@ import type {
   BookingStatus,
   Cluster,
   CustomLayer,
+  Developer,
   FinancialTransaction,
   HouseType,
   KprSchemeSnapshot,
@@ -75,6 +78,7 @@ function AppShell() {
   const [showAuthModal, setShowAuthModal] = useState(false);
 
   // Catalog & PostGIS/Redis state
+  const [developers, setDevelopers] = useState<Developer[]>([]);
   const [projects, setProjects] = useState<Project[]>([]);
   const [clusters, setClusters] = useState<Cluster[]>([]);
   const [houseTypes, setHouseTypes] = useState<HouseType[]>([]);
@@ -95,6 +99,7 @@ function AppShell() {
   // Selection & modals
   const [activeProjectId, setActiveProjectId] = useState<string>('');
   const [selectedLotId, setSelectedLotId] = useState<string | null>(null);
+  const [focusDeveloperId, setFocusDeveloperId] = useState<string | null>(null);
   const [bookingLot, setBookingLot] = useState<Lot | null>(null);
   const [attachedKpr, setAttachedKpr] = useState<KprSchemeSnapshot | null>(null);
   const [showImportModal, setShowImportModal] = useState(false);
@@ -123,6 +128,7 @@ function AppShell() {
     setCatalogLoading(true);
     try {
       const bundle = await fetchCatalogBundle();
+      setDevelopers(bundle.developers ?? []);
       setProjects(bundle.projects);
       setClusters(bundle.clusters);
       setHouseTypes(bundle.houseTypes);
@@ -455,6 +461,35 @@ function AppShell() {
     } catch (err) {
       handleFriendlyError(err, 'Gagal menghapus kavling.');
     }
+  };
+
+  const handleSaveDeveloper = async (
+    developer: Omit<Developer, 'createdAt' | 'updatedAt'>,
+  ): Promise<Developer> => {
+    let saved: Developer = developer as Developer;
+    if (isPersisted && userProfile) {
+      saved = await saveDeveloperApi(developer);
+    }
+    setDevelopers((prev) => {
+      const exists = prev.some((d) => d.id === saved.id);
+      return exists ? prev.map((d) => (d.id === saved.id ? saved : d)) : [...prev, saved];
+    });
+    showToast('success', `Pengembang "${saved.name}" berhasil disimpan.`);
+    return saved;
+  };
+
+  const handleDeleteDeveloper = async (developerId: string, confirmName: string) => {
+    if (isPersisted && userProfile) {
+      await deleteDeveloperApi(developerId, confirmName);
+    }
+    setDevelopers((prev) => prev.filter((d) => d.id !== developerId));
+    setProjects((prev) =>
+      prev.map((p) => (p.developerId === developerId ? { ...p, developerId: null } : p)),
+    );
+    if (focusDeveloperId === developerId) {
+      setFocusDeveloperId(null);
+    }
+    showToast('success', `Pengembang "${confirmName}" berhasil dihapus.`);
   };
 
   const handleSaveProject = async (project: Omit<Project, 'createdAt' | 'updatedAt'>) => {
@@ -1000,6 +1035,7 @@ function AppShell() {
           </div>
         ) : view === 'map' ? (
           <LotMapView
+            developers={developers}
             projects={projects}
             clusters={clusters}
             houseTypes={houseTypes}
@@ -1036,6 +1072,8 @@ function AppShell() {
               setMobileMenuOpen(false);
               setMobileHeaderVisible(false);
             }}
+            focusDeveloperId={focusDeveloperId}
+            onClearFocusDeveloper={() => setFocusDeveloperId(null)}
           />
         ) : view === 'brochure' ? (
           <BrochureView
@@ -1086,6 +1124,7 @@ function AppShell() {
           />
         ) : !canAccessDashboard ? (
           <LotMapView
+            developers={developers}
             projects={projects}
             clusters={clusters}
             houseTypes={houseTypes}
@@ -1122,10 +1161,13 @@ function AppShell() {
               setMobileMenuOpen(false);
               setMobileHeaderVisible(false);
             }}
+            focusDeveloperId={focusDeveloperId}
+            onClearFocusDeveloper={() => setFocusDeveloperId(null)}
           />
         ) : (
           <AdminDashboardView
             userProfile={userProfile}
+            developers={developers}
             projects={projects}
             clusters={clusters}
             houseTypes={houseTypes}
@@ -1143,6 +1185,13 @@ function AppShell() {
             onSeedDatabase={handleSeedDatabase}
             onSaveLot={handleSaveLot}
             onDeleteLot={handleDeleteLot}
+            onSaveDeveloper={handleSaveDeveloper}
+            onDeleteDeveloper={handleDeleteDeveloper}
+            onFocusDeveloperOnMap={(devId) => {
+              setSelectedLotId(null);
+              setFocusDeveloperId(devId);
+              setView('map');
+            }}
             onSaveProject={handleSaveProject}
             onDeleteProject={handleDeleteProject}
             onSaveCluster={handleSaveCluster}

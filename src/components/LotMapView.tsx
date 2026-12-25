@@ -1,19 +1,25 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import * as maplibregl from 'maplibre-gl';
 import {
+  Building2,
   Calculator,
   ChevronRight,
+  Clock,
   Compass,
   Crosshair,
+  ExternalLink,
   Eye,
   EyeOff,
   Layers,
   LocateFixed,
+  Mail,
   Map as MapIcon,
   MapPin,
   Menu,
+  MessageCircle,
   PanelLeftClose,
   PanelLeftOpen,
+  Phone,
   Search,
   Tag,
   X,
@@ -21,12 +27,20 @@ import {
 import type {
   Cluster,
   CustomLayer,
+  Developer,
   HouseType,
   Lot,
   LotStatus,
   Project,
   SitePageSlug,
 } from '../types/domain';
+import {
+  buildSafeMailtoUrl,
+  buildSafeTelUrl,
+  buildSafeWebsiteUrl,
+  buildWhatsappUrl,
+  hasValidCoordinates,
+} from '../lib/safeLinks';
 import {
   ensureClosedRing,
   FALLBACK_LOCATION,
@@ -51,6 +65,7 @@ import { SafeImage } from './SafeImage';
 ensureMaplibreWorker();
 
 interface LotMapViewProps {
+  developers?: Developer[];
   projects: Project[];
   clusters: Cluster[];
   houseTypes: HouseType[];
@@ -68,6 +83,8 @@ interface LotMapViewProps {
   mobileHeaderVisible?: boolean;
   onToggleMobileHeader?: () => void;
   onOpenInfoPage?: (slug: SitePageSlug) => void;
+  focusDeveloperId?: string | null;
+  onClearFocusDeveloper?: () => void;
 }
 
 interface LocationState {
@@ -78,6 +95,7 @@ interface LocationState {
 }
 
 export function LotMapView({
+  developers = [],
   projects,
   clusters,
   houseTypes,
@@ -95,14 +113,18 @@ export function LotMapView({
   mobileHeaderVisible = false,
   onToggleMobileHeader,
   onOpenInfoPage,
+  focusDeveloperId = null,
+  onClearFocusDeveloper,
 }: LotMapViewProps) {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
   const styleLoadedRef = useRef(false);
   const labelMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const developerMarkersRef = useRef<maplibregl.Marker[]>([]);
   const locationMarkerRef = useRef<maplibregl.Marker | null>(null);
   const hasAttemptedGeoRef = useRef(false);
   const initialSelectedLotRef = useRef(selectedLotId);
+  const [selectedDeveloperId, setSelectedDeveloperId] = useState<string | null>(null);
 
   const [mapReady, setMapReady] = useState(false);
   const [styleRevision, setStyleRevision] = useState(0);
@@ -562,6 +584,94 @@ export function LotMapView({
       labelMarkersRef.current = [];
     };
   }, [mapReady, filteredLots, selectedLotId, showLabels, basemapMode]);
+
+  // Automatic Developer Office Markers for all developers with valid coordinates
+  useEffect(() => {
+    const map = mapRef.current;
+    developerMarkersRef.current.forEach((m) => m.remove());
+    developerMarkersRef.current = [];
+    if (!map || !mapReady) return;
+
+    const validDevelopers = developers.filter((d) =>
+      hasValidCoordinates(d.officeLat, d.officeLng),
+    );
+
+    const markers = validDevelopers.map((dev) => {
+      const isSelected = dev.id === selectedDeveloperId;
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.setAttribute('aria-label', `Lokasi pengembang ${dev.name}`);
+      el.className = isSelected
+        ? 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#0F172A] text-white border-2 border-white shadow-lg cursor-pointer select-none whitespace-nowrap text-[11px] font-semibold transition-transform scale-105'
+        : 'inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-[#3D6B57] hover:bg-[#2F5444] text-white border border-white/90 shadow-md cursor-pointer select-none whitespace-nowrap text-[11px] font-semibold transition-transform hover:scale-105';
+
+      const iconWrap = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      iconWrap.setAttribute('viewBox', '0 0 24 24');
+      iconWrap.setAttribute('width', '13');
+      iconWrap.setAttribute('height', '13');
+      iconWrap.setAttribute('fill', 'none');
+      iconWrap.setAttribute('stroke', 'currentColor');
+      iconWrap.setAttribute('stroke-width', '2.2');
+      iconWrap.setAttribute('stroke-linecap', 'round');
+      iconWrap.setAttribute('stroke-linejoin', 'round');
+      const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      path.setAttribute('d', 'M3 21h18M5 21V7l7-4 7 4v14M9 9h1M14 9h1M9 13h1M14 13h1M10 21v-4h4v4');
+      iconWrap.appendChild(path);
+
+      const labelSpan = document.createElement('span');
+      const shortName = dev.name.replace(/^PT\.?\s+/i, '').trim();
+      labelSpan.textContent = shortName.length > 22 ? `${shortName.slice(0, 20)}…` : shortName;
+
+      el.appendChild(iconWrap);
+      el.appendChild(labelSpan);
+
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        selectLotRef.current(null);
+        setSelectedDeveloperId(dev.id);
+        map.flyTo({
+          center: [dev.officeLng!, dev.officeLat!],
+          zoom: Math.max(map.getZoom(), 16.5),
+          duration: 600,
+        });
+      });
+
+      return new maplibregl.Marker({ element: el, anchor: 'bottom' })
+        .setLngLat([dev.officeLng!, dev.officeLat!])
+        .addTo(map);
+    });
+
+    developerMarkersRef.current = markers;
+
+    return () => {
+      markers.forEach((m) => m.remove());
+      developerMarkersRef.current = [];
+    };
+  }, [mapReady, developers, selectedDeveloperId, basemapMode]);
+
+  // Clear developer popup when a lot is selected
+  useEffect(() => {
+    if (selectedLotId) {
+      setSelectedDeveloperId(null);
+    }
+  }, [selectedLotId]);
+
+  // Fly to developer requested from dashboard
+  useEffect(() => {
+    if (!mapReady || !focusDeveloperId) return;
+    const dev = developers.find((d) => d.id === focusDeveloperId);
+    if (dev && hasValidCoordinates(dev.officeLat, dev.officeLng)) {
+      selectLotRef.current(null);
+      setSelectedDeveloperId(dev.id);
+      flyToLocation(dev.officeLng!, dev.officeLat!, 17);
+    }
+    onClearFocusDeveloper?.();
+  }, [mapReady, focusDeveloperId, developers, onClearFocusDeveloper]);
+
+  const selectedDeveloper = useMemo(
+    () => (selectedDeveloperId ? developers.find((d) => d.id === selectedDeveloperId) ?? null : null),
+    [developers, selectedDeveloperId],
+  );
 
   const handleSelectProject = (projectId: string) => {
     onChangeProject(projectId);
@@ -1062,6 +1172,130 @@ export function LotMapView({
           </div>
         </div>
       )}
+
+      {/* Developer Office Contact Popup Card */}
+      {selectedDeveloper && !selectedLot && (() => {
+        const waUrl = buildWhatsappUrl(selectedDeveloper.whatsapp, selectedDeveloper.name);
+        const telUrl = buildSafeTelUrl(selectedDeveloper.phone);
+        const mailUrl = buildSafeMailtoUrl(selectedDeveloper.email);
+        const webUrl = buildSafeWebsiteUrl(selectedDeveloper.website);
+        const devProjects = projects.filter((p) => p.developerId === selectedDeveloper.id);
+        return (
+          <div
+            role="dialog"
+            aria-label={`Kontak pengembang ${selectedDeveloper.name}`}
+            className="fixed md:absolute inset-x-3 md:inset-x-auto bottom-14 md:bottom-12 md:right-4 z-30 w-auto md:w-[340px] max-h-[65vh] overflow-y-auto bg-white border border-[#E2E6E1] rounded-xl shadow-lg p-4 space-y-3"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium text-[#3D6B57] inline-flex items-center gap-1">
+                  <Building2 className="w-3.5 h-3.5" />
+                  Kantor Pengembang
+                </p>
+                <h3 className="text-sm font-bold text-[#0F172A] mt-0.5 leading-snug">
+                  {selectedDeveloper.name}
+                </h3>
+                {selectedDeveloper.contactPerson && (
+                  <p className="text-xs text-[#475569] mt-0.5">
+                    Narahubung: {selectedDeveloper.contactPerson}
+                  </p>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedDeveloperId(null)}
+                className="p-1.5 text-[#64748B] hover:text-[#0F172A] hover:bg-[#F0F3F0] rounded-md shrink-0"
+                aria-label="Tutup popup pengembang"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            <div className="space-y-1.5 text-xs text-[#475569] border-t border-[#E2E6E1] pt-2.5">
+              {selectedDeveloper.officeAddress && (
+                <p className="flex items-start gap-2 leading-relaxed">
+                  <MapPin className="w-3.5 h-3.5 text-[#64748B] mt-0.5 shrink-0" />
+                  <span>{selectedDeveloper.officeAddress}</span>
+                </p>
+              )}
+              {selectedDeveloper.officeHours && (
+                <p className="flex items-center gap-2">
+                  <Clock className="w-3.5 h-3.5 text-[#64748B] shrink-0" />
+                  <span>{selectedDeveloper.officeHours}</span>
+                </p>
+              )}
+              {hasValidCoordinates(selectedDeveloper.officeLat, selectedDeveloper.officeLng) && (
+                <p className="font-mono text-[10px] text-[#64748B] tabular-nums pl-5">
+                  {selectedDeveloper.officeLat!.toFixed(6)}, {selectedDeveloper.officeLng!.toFixed(6)}
+                </p>
+              )}
+            </div>
+
+            {devProjects.length > 0 && (
+              <div className="border-t border-[#E2E6E1] pt-2.5 text-xs">
+                <p className="text-[11px] font-medium text-[#64748B] mb-1">Proyek terkait:</p>
+                <div className="flex flex-wrap gap-1.5">
+                  {devProjects.map((proj) => (
+                    <button
+                      key={proj.id}
+                      type="button"
+                      onClick={() => handleSelectProject(proj.id)}
+                      className="px-2 py-1 text-[11px] font-medium text-[#0F172A] bg-[#F0F3F0] hover:bg-[#EAF1ED] hover:text-[#244235] rounded-md transition-colors"
+                    >
+                      {proj.name}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            )}
+
+            <div className="border-t border-[#E2E6E1] pt-3 space-y-2">
+              {waUrl && (
+                <a
+                  href={waUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-2 px-3 text-xs font-medium text-white bg-[#3D6B57] hover:bg-[#2F5444] rounded-lg inline-flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  Chat WhatsApp
+                </a>
+              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {telUrl && (
+                  <a
+                    href={telUrl}
+                    className="flex-1 min-w-[90px] py-1.5 px-2.5 text-[11px] font-medium text-[#0F172A] border border-[#E2E6E1] hover:border-[#3D6B57] rounded-lg inline-flex items-center justify-center gap-1"
+                  >
+                    <Phone className="w-3.5 h-3.5" />
+                    Telepon
+                  </a>
+                )}
+                {mailUrl && (
+                  <a
+                    href={mailUrl}
+                    className="flex-1 min-w-[90px] py-1.5 px-2.5 text-[11px] font-medium text-[#0F172A] border border-[#E2E6E1] hover:border-[#3D6B57] rounded-lg inline-flex items-center justify-center gap-1"
+                  >
+                    <Mail className="w-3.5 h-3.5" />
+                    Email
+                  </a>
+                )}
+                {webUrl && (
+                  <a
+                    href={webUrl}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="flex-1 min-w-[90px] py-1.5 px-2.5 text-[11px] font-medium text-[#0F172A] border border-[#E2E6E1] hover:border-[#3D6B57] rounded-lg inline-flex items-center justify-center gap-1"
+                  >
+                    <ExternalLink className="w-3.5 h-3.5" />
+                    Website
+                  </a>
+                )}
+              </div>
+            </div>
+          </div>
+        );
+      })()}
 
       {/* Bottom-Left Compact Legend & Empty Context Hint */}
       <div className="absolute bottom-3 left-4 z-10 flex flex-wrap items-center gap-2">

@@ -39,6 +39,7 @@ import type {
   Booking,
   Cluster,
   CustomLayer,
+  Developer,
   FinancialTransaction,
   HouseType,
   Lot,
@@ -80,9 +81,28 @@ function mapUserRow(r: Record<string, unknown>): UserProfile {
   };
 }
 
+function mapDeveloperRow(r: Record<string, unknown>): Developer {
+  return {
+    id: String(r.id),
+    name: String(r.name),
+    contactPerson: r.contact_person ? String(r.contact_person) : undefined,
+    whatsapp: r.whatsapp ? String(r.whatsapp) : undefined,
+    phone: r.phone ? String(r.phone) : undefined,
+    email: r.email ? String(r.email) : undefined,
+    website: r.website ? String(r.website) : undefined,
+    officeAddress: r.office_address ? String(r.office_address) : undefined,
+    officeHours: r.office_hours ? String(r.office_hours) : undefined,
+    officeLat: r.office_lat !== null && r.office_lat !== undefined ? Number(r.office_lat) : null,
+    officeLng: r.office_lng !== null && r.office_lng !== undefined ? Number(r.office_lng) : null,
+    createdAt: r.created_at,
+    updatedAt: r.updated_at,
+  };
+}
+
 function mapProjectRow(r: Record<string, unknown>): Project {
   return {
     id: String(r.id),
+    developerId: r.developer_id ? String(r.developer_id) : null,
     name: String(r.name),
     city: String(r.city),
     address: r.address ? String(r.address) : undefined,
@@ -646,7 +666,8 @@ export function registerApiRoutes(
       }
 
       const pool = getPool();
-      const [projRes, clsRes, htRes, lotRes, layerRes] = await Promise.all([
+      const [devRes, projRes, clsRes, htRes, lotRes, layerRes] = await Promise.all([
+        pool.query('SELECT * FROM developers ORDER BY name ASC'),
         pool.query('SELECT * FROM projects ORDER BY name ASC'),
         pool.query('SELECT * FROM clusters ORDER BY code ASC'),
         pool.query('SELECT * FROM house_types ORDER BY code ASC'),
@@ -655,6 +676,7 @@ export function registerApiRoutes(
       ]);
 
       const payload = {
+        developers: devRes.rows.map(mapDeveloperRow),
         projects: projRes.rows.map(mapProjectRow),
         clusters: clsRes.rows.map(mapClusterRow),
         houseTypes: htRes.rows.map(mapHouseTypeRow),
@@ -807,6 +829,141 @@ export function registerApiRoutes(
     }
   });
 
+  // ---------------- Developers (Admin) ----------------
+  app.put('/api/developers/:id', requireAuth, requireRole(['admin']), async (req, res) => {
+    if (!requireDb(req, res)) return;
+    const id = sanitizeId(req.params.id || req.body?.id || '');
+    const b = req.body ?? {};
+    const name = String(b.name ?? '').trim().slice(0, 140);
+    if (!name) {
+      res.status(400).json({ error: 'Nama pengembang wajib diisi.' });
+      return;
+    }
+
+    const email = typeof b.email === 'string' ? b.email.trim().slice(0, 160) : '';
+    if (email && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
+      res.status(400).json({ error: 'Format email pengembang tidak valid.' });
+      return;
+    }
+
+    const rawWebsite = typeof b.website === 'string' ? b.website.trim().slice(0, 300) : '';
+    let website: string | null = null;
+    if (rawWebsite) {
+      try {
+        const parsed = new URL(/^https?:\/\//i.test(rawWebsite) ? rawWebsite : `https://${rawWebsite}`);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          res.status(400).json({ error: 'Website harus menggunakan tautan http atau https.' });
+          return;
+        }
+        website = parsed.toString();
+      } catch {
+        res.status(400).json({ error: 'Format URL website tidak valid.' });
+        return;
+      }
+    }
+
+    const rawLat = b.officeLat === '' || b.officeLat === null || b.officeLat === undefined ? null : Number(b.officeLat);
+    const rawLng = b.officeLng === '' || b.officeLng === null || b.officeLng === undefined ? null : Number(b.officeLng);
+    if ((rawLat === null) !== (rawLng === null)) {
+      res.status(400).json({ error: 'Isi kedua nilai Latitude dan Longitude kantor pengembang atau kosongkan keduanya.' });
+      return;
+    }
+    if (rawLat !== null && rawLng !== null) {
+      if (!Number.isFinite(rawLat) || rawLat < -90 || rawLat > 90) {
+        res.status(400).json({ error: 'Latitude kantor pengembang harus di antara -90 hingga 90.' });
+        return;
+      }
+      if (!Number.isFinite(rawLng) || rawLng < -180 || rawLng > 180) {
+        res.status(400).json({ error: 'Longitude kantor pengembang harus di antara -180 hingga 180.' });
+        return;
+      }
+    }
+
+    const contactPerson = b.contactPerson ? String(b.contactPerson).trim().slice(0, 120) : null;
+    const whatsapp = b.whatsapp ? String(b.whatsapp).replace(/[^0-9+\s()-]/g, '').trim().slice(0, 40) : null;
+    const phone = b.phone ? String(b.phone).replace(/[^0-9+\s()-]/g, '').trim().slice(0, 40) : null;
+    const officeAddress = b.officeAddress ? String(b.officeAddress).trim().slice(0, 300) : null;
+    const officeHours = b.officeHours ? String(b.officeHours).trim().slice(0, 120) : null;
+
+    try {
+      const result = await getPool().query(
+        `INSERT INTO developers (
+          id, name, contact_person, whatsapp, phone, email, website,
+          office_address, office_hours, office_lat, office_lng
+        ) VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11)
+        ON CONFLICT (id) DO UPDATE SET
+          name = EXCLUDED.name,
+          contact_person = EXCLUDED.contact_person,
+          whatsapp = EXCLUDED.whatsapp,
+          phone = EXCLUDED.phone,
+          email = EXCLUDED.email,
+          website = EXCLUDED.website,
+          office_address = EXCLUDED.office_address,
+          office_hours = EXCLUDED.office_hours,
+          office_lat = EXCLUDED.office_lat,
+          office_lng = EXCLUDED.office_lng,
+          updated_at = NOW()
+        RETURNING *`,
+        [
+          id,
+          name,
+          contactPerson || null,
+          whatsapp || null,
+          phone || null,
+          email || null,
+          website,
+          officeAddress || null,
+          officeHours || null,
+          rawLat,
+          rawLng,
+        ],
+      );
+      await bumpCatalogVersion();
+      res.json({ developer: mapDeveloperRow(result.rows[0]) });
+    } catch {
+      res.status(500).json({ error: 'Gagal menyimpan data pengembang.' });
+    }
+  });
+
+  app.delete('/api/developers/:id', requireAuth, requireRole(['admin']), async (req, res) => {
+    if (!requireDb(req, res)) return;
+    const id = req.params.id;
+    const confirmName = String(req.body?.confirmName ?? '').trim();
+    if (!isValidId(id)) {
+      res.status(400).json({ error: 'ID pengembang tidak valid.' });
+      return;
+    }
+    try {
+      const outcome = await withTransaction(async (client) => {
+        const existing = await client.query<{ id: string; name: string }>(
+          'SELECT id, name FROM developers WHERE id = $1',
+          [id],
+        );
+        if (existing.rowCount === 0) {
+          return { status: 404 as const, error: 'Pengembang tidak ditemukan.' };
+        }
+        const devName = existing.rows[0].name;
+        if (confirmName !== devName.trim()) {
+          return {
+            status: 400 as const,
+            error: `Konfirmasi tidak cocok. Ketik persis "${devName}".`,
+          };
+        }
+        await client.query('UPDATE projects SET developer_id = NULL, updated_at = NOW() WHERE developer_id = $1', [id]);
+        await client.query('DELETE FROM developers WHERE id = $1', [id]);
+        return { status: 200 as const, name: devName };
+      });
+      if (outcome.status !== 200) {
+        res.status(outcome.status).json({ error: outcome.error });
+        return;
+      }
+      await bumpCatalogVersion();
+      res.json({ ok: true, deletedId: id, name: outcome.name });
+    } catch {
+      res.status(500).json({ error: 'Gagal menghapus pengembang.' });
+    }
+  });
+
   // ---------------- Projects (Admin) ----------------
   app.put('/api/projects/:id', requireAuth, requireRole(['admin']), async (req, res) => {
     if (!requireDb(req, res)) return;
@@ -816,6 +973,12 @@ export function registerApiRoutes(
     const city = String(b.city ?? '').trim().slice(0, 80);
     if (!name || !city) {
       res.status(400).json({ error: 'Nama proyek dan kota wajib diisi.' });
+      return;
+    }
+    const rawDevId = typeof b.developerId === 'string' ? b.developerId.trim() : '';
+    const developerId = rawDevId ? rawDevId : null;
+    if (developerId && !isValidId(developerId)) {
+      res.status(400).json({ error: 'ID pengembang tidak valid.' });
       return;
     }
     const rawHeroImage = typeof b.heroImage === 'string' ? b.heroImage.trim() : '';
@@ -833,10 +996,18 @@ export function registerApiRoutes(
       ? rawHeroImage.slice(0, rawHeroImage.startsWith('data:image/') ? 1_500_000 : 500)
       : null;
     try {
+      if (developerId) {
+        const devCheck = await getPool().query('SELECT id FROM developers WHERE id = $1', [developerId]);
+        if (devCheck.rowCount === 0) {
+          res.status(400).json({ error: 'Pengembang yang dipilih tidak ditemukan.' });
+          return;
+        }
+      }
       const result = await getPool().query(
-        `INSERT INTO projects (id, name, city, address, description, center_lng, center_lat, default_zoom, hero_image, highlights)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10::jsonb)
+        `INSERT INTO projects (id, developer_id, name, city, address, description, center_lng, center_lat, default_zoom, hero_image, highlights)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11::jsonb)
          ON CONFLICT (id) DO UPDATE SET
+           developer_id = EXCLUDED.developer_id,
            name = EXCLUDED.name,
            city = EXCLUDED.city,
            address = EXCLUDED.address,
@@ -850,6 +1021,7 @@ export function registerApiRoutes(
          RETURNING *`,
         [
           id,
+          developerId,
           name,
           city,
           b.address ? String(b.address).slice(0, 240) : null,

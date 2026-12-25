@@ -12,9 +12,12 @@ import {
   YAxis,
 } from 'recharts';
 import {
+  Building2,
   Database,
   Download,
   Edit3,
+  ExternalLink,
+  LocateFixed,
   MapPin,
   Plus,
   Printer,
@@ -26,6 +29,7 @@ import type {
   Booking,
   Cluster,
   CustomLayer,
+  Developer,
   FinancialTransaction,
   HouseType,
   Lot,
@@ -39,6 +43,13 @@ import type {
   UserProfile,
   UserRole,
 } from '../types/domain';
+import {
+  buildSafeMailtoUrl,
+  buildSafeTelUrl,
+  buildSafeWebsiteUrl,
+  buildWhatsappUrl,
+  hasValidCoordinates,
+} from '../lib/safeLinks';
 import { AdminMapEditorTab } from './AdminMapEditorTab';
 import { AdminSitePagesTab } from './AdminSitePagesTab';
 import { AdminUsersTab } from './AdminUsersTab';
@@ -63,6 +74,7 @@ type AdminTab = 'analytics' | 'map_editor' | 'house_types' | 'inventory' | 'fina
 
 interface AdminDashboardViewProps {
   userProfile: UserProfile | null;
+  developers?: Developer[];
   projects: Project[];
   clusters: Cluster[];
   houseTypes: HouseType[];
@@ -78,6 +90,9 @@ interface AdminDashboardViewProps {
   onSeedDatabase: () => Promise<void>;
   onSaveLot: (lot: Omit<Lot, 'createdAt' | 'updatedAt'>) => Promise<void>;
   onDeleteLot: (lotId: string) => Promise<void>;
+  onSaveDeveloper?: (developer: Omit<Developer, 'createdAt' | 'updatedAt'>) => Promise<Developer>;
+  onDeleteDeveloper?: (developerId: string, confirmName: string) => Promise<void>;
+  onFocusDeveloperOnMap?: (developerId: string) => void;
   onSaveProject: (project: Omit<Project, 'createdAt' | 'updatedAt'>) => Promise<void>;
   onDeleteProject?: (projectId: string, confirmName: string) => Promise<void>;
   onSaveCluster?: (cluster: Omit<Cluster, 'createdAt' | 'updatedAt'>) => Promise<Cluster>;
@@ -150,6 +165,7 @@ const ORIENTATIONS: LotOrientation[] = [
 
 export function AdminDashboardView({
   userProfile,
+  developers = [],
   projects,
   clusters,
   houseTypes,
@@ -165,6 +181,9 @@ export function AdminDashboardView({
   onSeedDatabase,
   onSaveLot,
   onDeleteLot,
+  onSaveDeveloper,
+  onDeleteDeveloper,
+  onFocusDeveloperOnMap,
   onSaveProject,
   onDeleteProject,
   onSaveCluster,
@@ -203,6 +222,15 @@ export function AdminDashboardView({
   const [editLotPoints, setEditLotPoints] = useState<{ lng: number; lat: number }[]>([]);
   const [editLotAutoArea, setEditLotAutoArea] = useState(true);
 
+  // Developer & Project sub-tab and modal state
+  const [devProjSubTab, setDevProjSubTab] = useState<'developers' | 'projects'>('developers');
+  const [editingDeveloper, setEditingDeveloper] = useState<Partial<Developer> | null>(null);
+  const [devLatInput, setDevLatInput] = useState('');
+  const [devLngInput, setDevLngInput] = useState('');
+  const [devLocating, setDevLocating] = useState(false);
+  const [devFormError, setDevFormError] = useState('');
+  const [devSaving, setDevSaving] = useState(false);
+
   // Project modal state
   const [editingProject, setEditingProject] = useState<Partial<Project> | null>(null);
 
@@ -210,9 +238,9 @@ export function AdminDashboardView({
   const [editingCluster, setEditingCluster] = useState<Partial<Cluster> | null>(null);
   const [savingCluster, setSavingCluster] = useState(false);
 
-  // Typed-name delete confirmation modal for Project / Cluster
+  // Typed-name delete confirmation modal for Developer / Project / Cluster
   const [deleteTarget, setDeleteTarget] = useState<{
-    kind: 'project' | 'cluster';
+    kind: 'developer' | 'project' | 'cluster';
     id: string;
     name: string;
     summary: string;
@@ -555,7 +583,7 @@ export function AdminDashboardView({
             { id: 'finance', label: 'Laporan Keuangan' },
             ...(isAdmin
               ? [
-                  { id: 'projects', label: 'Proyek & Cluster' },
+                  { id: 'projects', label: 'Pengembang & Proyek' },
                   { id: 'users', label: 'Pengguna & Peran' },
                   { id: 'site_pages', label: 'Halaman Situs' },
                 ]
@@ -1062,64 +1090,324 @@ export function AdminDashboardView({
         </div>
       )}
 
-      {/* TAB 4: PROJECTS & CLUSTERS (Admin Only) */}
+      {/* TAB 4: DEVELOPERS, PROJECTS & CLUSTERS (Admin Only) */}
       {activeTab === 'projects' && isAdmin && (
-        <div className="space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <p className="text-xs text-[#64748B]">
-              Tandai satu cluster sebagai <strong className="text-[#0F172A]">Default</strong> agar menjadi fokus awal peta proyek tersebut.
-            </p>
-            <button
-              type="button"
-              onClick={() =>
-                setEditingProject({
-                  id: `proj-${Date.now()}`,
-                  name: '',
-                  city: '',
-                  address: '',
-                  description: '',
-                  centerLng: 106.8548,
-                  centerLat: -6.5642,
-                  defaultZoom: 17.2,
-                  highlights: [],
-                })
-              }
-              className="px-3.5 py-2 text-xs font-medium text-white bg-[#3D6B57] hover:bg-[#2F5444] rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              Tambah Proyek Baru
-            </button>
+        <div className="space-y-5">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="inline-flex items-center gap-1 p-1 bg-[#F0F3F0] rounded-lg">
+              <button
+                type="button"
+                onClick={() => setDevProjSubTab('developers')}
+                className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  devProjSubTab === 'developers'
+                    ? 'bg-white text-[#0F172A] shadow-xs'
+                    : 'text-[#475569] hover:text-[#0F172A]'
+                }`}
+              >
+                Pengembang ({developers.length})
+              </button>
+              <button
+                type="button"
+                onClick={() => setDevProjSubTab('projects')}
+                className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors whitespace-nowrap shrink-0 ${
+                  devProjSubTab === 'projects'
+                    ? 'bg-white text-[#0F172A] shadow-xs'
+                    : 'text-[#475569] hover:text-[#0F172A]'
+                }`}
+              >
+                Proyek & Cluster ({projects.length})
+              </button>
+            </div>
+
+            {devProjSubTab === 'developers' ? (
+              <button
+                type="button"
+                onClick={() => {
+                  setDevFormError('');
+                  setDevLatInput('');
+                  setDevLngInput('');
+                  setEditingDeveloper({
+                    id: `dev-${Date.now()}`,
+                    name: '',
+                    contactPerson: '',
+                    whatsapp: '',
+                    phone: '',
+                    email: '',
+                    website: '',
+                    officeAddress: '',
+                    officeHours: '',
+                    officeLat: null,
+                    officeLng: null,
+                  });
+                }}
+                className="px-3.5 py-2 text-xs font-medium text-white bg-[#3D6B57] hover:bg-[#2F5444] rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Tambah Pengembang
+              </button>
+            ) : (
+              <button
+                type="button"
+                onClick={() =>
+                  setEditingProject({
+                    id: `proj-${Date.now()}`,
+                    developerId: developers[0]?.id ?? null,
+                    name: '',
+                    city: '',
+                    address: '',
+                    description: '',
+                    centerLng: 106.8548,
+                    centerLat: -6.5642,
+                    defaultZoom: 17.2,
+                    highlights: [],
+                  })
+                }
+                className="px-3.5 py-2 text-xs font-medium text-white bg-[#3D6B57] hover:bg-[#2F5444] rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
+              >
+                <Plus className="w-3.5 h-3.5" />
+                Tambah Proyek Baru
+              </button>
+            )}
           </div>
 
-          <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-            {projects.map((p) => {
-              const pLots = lots.filter((l) => l.projectId === p.id);
-              const pCls = clusters.filter((c) => c.projectId === p.id);
-              const pHts = houseTypes.filter((h) => h.projectId === p.id);
-              return (
-                <div key={p.id} className="bg-white border border-[#E2E6E1] rounded-xl overflow-hidden flex flex-col">
-                  <div className="relative aspect-[16/9] w-full bg-[#F7F8F6] border-b border-[#E2E6E1]">
-                    <SafeImage
-                      src={p.heroImage}
-                      alt={p.name}
-                      className="w-full h-full object-cover"
-                    />
-                  </div>
-                  <div className="p-5 flex flex-col gap-4 flex-1">
-                  <div className="flex items-start justify-between gap-3">
-                    <div className="min-w-0">
-                      <p className="text-xs text-[#64748B] font-mono tabular-nums">
-                        {p.city} · {pCls.length} Cluster · {pHts.length} Tipe · {pLots.length} Kavling
-                      </p>
-                      <h3 className="text-base font-bold text-[#0F172A] mt-1">{p.name}</h3>
-                      {p.description && (
-                        <p className="text-xs text-[#475569] mt-1.5 leading-relaxed">{p.description}</p>
+          {devProjSubTab === 'developers' ? (
+            developers.length === 0 ? (
+              <div className="bg-white border border-[#E2E6E1] rounded-xl p-10 text-center space-y-3">
+                <div className="w-10 h-10 mx-auto rounded-lg bg-[#EAF1ED] text-[#3D6B57] flex items-center justify-center">
+                  <Building2 className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-semibold text-[#0F172A]">Belum ada data pengembang</h3>
+                  <p className="text-xs text-[#64748B] mt-1 max-w-md mx-auto">
+                    Tambahkan profil pengembang beserta kontak dan koordinat kantor pemasaran agar otomatis tampil di peta utama.
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setDevFormError('');
+                    setDevLatInput('');
+                    setDevLngInput('');
+                    setEditingDeveloper({
+                      id: `dev-${Date.now()}`,
+                      name: '',
+                      contactPerson: '',
+                      whatsapp: '',
+                      phone: '',
+                      email: '',
+                      website: '',
+                      officeAddress: '',
+                      officeHours: '',
+                      officeLat: null,
+                      officeLng: null,
+                    });
+                  }}
+                  className="px-4 py-2 text-xs font-medium text-white bg-[#3D6B57] hover:bg-[#2F5444] rounded-lg inline-flex items-center gap-1.5"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  Tambah Pengembang Pertama
+                </button>
+              </div>
+            ) : (
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {developers.map((d) => {
+                  const linkedProjects = projects.filter((p) => p.developerId === d.id);
+                  const waUrl = buildWhatsappUrl(d.whatsapp, d.name);
+                  const telUrl = buildSafeTelUrl(d.phone);
+                  const mailUrl = buildSafeMailtoUrl(d.email);
+                  const webUrl = buildSafeWebsiteUrl(d.website);
+                  const hasCoords = hasValidCoordinates(d.officeLat, d.officeLng);
+                  return (
+                    <div
+                      key={d.id}
+                      className="bg-white border border-[#E2E6E1] rounded-xl p-5 flex flex-col gap-4"
+                    >
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-xs text-[#64748B] font-mono tabular-nums">
+                            {linkedProjects.length} Proyek
+                            {d.contactPerson ? ` · ${d.contactPerson}` : ''}
+                          </p>
+                          <h3 className="text-base font-bold text-[#0F172A] mt-1">{d.name}</h3>
+                          {d.officeHours && (
+                            <p className="text-xs text-[#475569] mt-1">{d.officeHours}</p>
+                          )}
+                        </div>
+                      </div>
+
+                      <div className="space-y-1.5 text-xs text-[#475569] border-t border-[#E2E6E1] pt-3">
+                        <div className="flex flex-wrap gap-x-3 gap-y-1">
+                          {d.whatsapp && (
+                            <span>
+                              WhatsApp:{' '}
+                              {waUrl ? (
+                                <a
+                                  href={waUrl}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="font-mono tabular-nums text-[#3D6B57] font-medium hover:underline"
+                                >
+                                  {d.whatsapp}
+                                </a>
+                              ) : (
+                                <span className="font-mono tabular-nums">{d.whatsapp}</span>
+                              )}
+                            </span>
+                          )}
+                          {d.phone && (
+                            <span>
+                              Tel:{' '}
+                              {telUrl ? (
+                                <a
+                                  href={telUrl}
+                                  className="font-mono tabular-nums text-[#0F172A] hover:underline"
+                                >
+                                  {d.phone}
+                                </a>
+                              ) : (
+                                <span className="font-mono tabular-nums">{d.phone}</span>
+                              )}
+                            </span>
+                          )}
+                        </div>
+                        <div className="flex flex-wrap gap-x-3 gap-y-1">
+                          {d.email && (
+                            <span>
+                              Email:{' '}
+                              {mailUrl ? (
+                                <a href={mailUrl} className="text-[#0F172A] hover:underline">
+                                  {d.email}
+                                </a>
+                              ) : (
+                                d.email
+                              )}
+                            </span>
+                          )}
+                          {d.website && webUrl && (
+                            <a
+                              href={webUrl}
+                              target="_blank"
+                              rel="noopener noreferrer"
+                              className="inline-flex items-center gap-1 text-[#3D6B57] hover:underline"
+                            >
+                              <span>{d.website.replace(/^https?:\/\//i, '')}</span>
+                              <ExternalLink className="w-3 h-3" />
+                            </a>
+                          )}
+                        </div>
+                        {d.officeAddress && (
+                          <p className="text-xs text-[#475569] leading-relaxed pt-0.5">
+                            {d.officeAddress}
+                          </p>
+                        )}
+                        <p className="font-mono text-[11px] text-[#64748B] tabular-nums pt-0.5">
+                          {hasCoords
+                            ? `Lokasi Kantor: ${d.officeLat!.toFixed(5)}, ${d.officeLng!.toFixed(5)}`
+                            : 'Lokasi kantor belum memiliki koordinat peta.'}
+                        </p>
+                      </div>
+
+                      {linkedProjects.length > 0 && (
+                        <div className="text-xs text-[#64748B] border-t border-[#E2E6E1] pt-3">
+                          <span className="font-medium text-[#475569]">Proyek terkait: </span>
+                          {linkedProjects.map((p) => p.name).join(' · ')}
+                        </div>
                       )}
-                      <p className="font-mono text-[11px] text-[#64748B] mt-2 tabular-nums">
-                        Pusat Proyek: {p.centerLat.toFixed(4)}, {p.centerLng.toFixed(4)} (z{p.defaultZoom})
-                      </p>
+
+                      <div className="flex flex-wrap items-center gap-2 pt-1 mt-auto">
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setDevFormError('');
+                            setDevLatInput(
+                              hasValidCoordinates(d.officeLat, d.officeLng) ? String(d.officeLat) : '',
+                            );
+                            setDevLngInput(
+                              hasValidCoordinates(d.officeLat, d.officeLng) ? String(d.officeLng) : '',
+                            );
+                            setEditingDeveloper({ ...d });
+                          }}
+                          className="flex-1 min-w-[110px] py-2 text-xs font-medium text-[#0F172A] border border-[#E2E6E1] hover:border-[#3D6B57] rounded-lg"
+                        >
+                          Ubah Pengembang
+                        </button>
+                        {hasCoords && onFocusDeveloperOnMap && (
+                          <button
+                            type="button"
+                            onClick={() => onFocusDeveloperOnMap(d.id)}
+                            className="px-3.5 py-2 text-xs font-medium text-[#3D6B57] border border-[#C6D8CE] hover:bg-[#EAF1ED] rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+                          >
+                            <MapPin className="w-3.5 h-3.5" />
+                            Lihat di Peta
+                          </button>
+                        )}
+                        {onDeleteDeveloper && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setDeleteConfirmText('');
+                              setDeleteTargetError('');
+                              setDeleteTarget({
+                                kind: 'developer',
+                                id: d.id,
+                                name: d.name,
+                                summary:
+                                  linkedProjects.length > 0
+                                    ? `${linkedProjects.length} proyek terkait tetap aman dan relasi pengembangnya akan dikosongkan.`
+                                    : 'Profil pengembang beserta penanda lokasinya di peta akan dihapus permanen.',
+                              });
+                            }}
+                            className="px-3.5 py-2 text-xs font-medium text-red-700 border border-red-200 hover:bg-red-50 rounded-lg inline-flex items-center gap-1.5 whitespace-nowrap"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                            Hapus
+                          </button>
+                        )}
+                      </div>
                     </div>
-                  </div>
+                  );
+                })}
+              </div>
+            )
+          ) : (
+            <>
+              <p className="text-xs text-[#64748B]">
+                Tandai satu cluster sebagai <strong className="text-[#0F172A]">Default</strong> agar menjadi fokus awal peta proyek tersebut.
+              </p>
+
+              <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
+                {projects.map((p) => {
+                  const pLots = lots.filter((l) => l.projectId === p.id);
+                  const pCls = clusters.filter((c) => c.projectId === p.id);
+                  const pHts = houseTypes.filter((h) => h.projectId === p.id);
+                  const dev = developers.find((d) => d.id === p.developerId);
+                  return (
+                    <div key={p.id} className="bg-white border border-[#E2E6E1] rounded-xl overflow-hidden flex flex-col">
+                      <div className="relative aspect-[16/9] w-full bg-[#F7F8F6] border-b border-[#E2E6E1]">
+                        <SafeImage
+                          src={p.heroImage}
+                          alt={p.name}
+                          className="w-full h-full object-cover"
+                        />
+                      </div>
+                      <div className="p-5 flex flex-col gap-4 flex-1">
+                      <div className="flex items-start justify-between gap-3">
+                        <div className="min-w-0">
+                          <p className="text-xs text-[#64748B] font-mono tabular-nums">
+                            {p.city} · {pCls.length} Cluster · {pHts.length} Tipe · {pLots.length} Kavling
+                          </p>
+                          <h3 className="text-base font-bold text-[#0F172A] mt-1">{p.name}</h3>
+                          <p className="text-xs text-[#3D6B57] font-medium mt-0.5">
+                            Pengembang: {dev ? dev.name : 'Belum ditentukan'}
+                          </p>
+                          {p.description && (
+                            <p className="text-xs text-[#475569] mt-1.5 leading-relaxed">{p.description}</p>
+                          )}
+                          <p className="font-mono text-[11px] text-[#64748B] mt-2 tabular-nums">
+                            Pusat Proyek: {p.centerLat.toFixed(4)}, {p.centerLng.toFixed(4)} (z{p.defaultZoom})
+                          </p>
+                        </div>
+                      </div>
 
                   {/* Cluster list inside project card */}
                   <div className="border-t border-[#E2E6E1] pt-3 space-y-2">
@@ -1249,7 +1537,9 @@ export function AdminDashboardView({
                 </div>
               );
             })}
-          </div>
+              </div>
+            </>
+          )}
         </div>
       )}
 
@@ -1487,6 +1777,263 @@ export function AdminDashboardView({
       )}
 
       {/* MODAL: Edit / Create Project */}
+      {/* MODAL: Edit Developer */}
+      {editingDeveloper && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
+          <form
+            onSubmit={async (e) => {
+              e.preventDefault();
+              if (!onSaveDeveloper) return;
+              setDevFormError('');
+              const name = (editingDeveloper.name ?? '').trim();
+              if (!name) {
+                setDevFormError('Nama pengembang wajib diisi.');
+                return;
+              }
+              const latRaw = devLatInput.trim();
+              const lngRaw = devLngInput.trim();
+              if ((latRaw === '') !== (lngRaw === '')) {
+                setDevFormError('Isi kedua nilai Latitude dan Longitude kantor atau kosongkan keduanya.');
+                return;
+              }
+              let officeLat: number | null = null;
+              let officeLng: number | null = null;
+              if (latRaw !== '' && lngRaw !== '') {
+                const parsedLat = Number(latRaw);
+                const parsedLng = Number(lngRaw);
+                if (!Number.isFinite(parsedLat) || parsedLat < -90 || parsedLat > 90) {
+                  setDevFormError('Latitude harus berupa angka di antara -90 hingga 90.');
+                  return;
+                }
+                if (!Number.isFinite(parsedLng) || parsedLng < -180 || parsedLng > 180) {
+                  setDevFormError('Longitude harus berupa angka di antara -180 hingga 180.');
+                  return;
+                }
+                officeLat = parsedLat;
+                officeLng = parsedLng;
+              }
+              setDevSaving(true);
+              try {
+                await onSaveDeveloper({
+                  id: sanitizeId(editingDeveloper.id || name || `dev-${Date.now()}`),
+                  name,
+                  contactPerson: (editingDeveloper.contactPerson ?? '').trim() || undefined,
+                  whatsapp: (editingDeveloper.whatsapp ?? '').trim() || undefined,
+                  phone: (editingDeveloper.phone ?? '').trim() || undefined,
+                  email: (editingDeveloper.email ?? '').trim() || undefined,
+                  website: (editingDeveloper.website ?? '').trim() || undefined,
+                  officeAddress: (editingDeveloper.officeAddress ?? '').trim() || undefined,
+                  officeHours: (editingDeveloper.officeHours ?? '').trim() || undefined,
+                  officeLat,
+                  officeLng,
+                });
+                setEditingDeveloper(null);
+              } catch (err) {
+                setDevFormError(
+                  err instanceof Error ? err.message : 'Gagal menyimpan data pengembang.',
+                );
+              } finally {
+                setDevSaving(false);
+              }
+            }}
+            className="w-full max-w-xl max-h-[90vh] overflow-y-auto bg-white border border-[#E2E6E1] rounded-xl"
+          >
+            <div className="flex items-center justify-between px-6 py-4 border-b border-[#E2E6E1]">
+              <h2 className="text-base font-semibold text-[#0F172A]">Informasi Pengembang</h2>
+              <button type="button" onClick={() => setEditingDeveloper(null)} className="p-1.5 text-[#64748B]">
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+            <div className="p-6 space-y-4">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#475569] mb-1">
+                    Nama Pengembang <span className="text-red-600">*</span>
+                  </label>
+                  <input
+                    required
+                    value={editingDeveloper.name ?? ''}
+                    onChange={(e) => setEditingDeveloper({ ...editingDeveloper, name: e.target.value })}
+                    placeholder="PT NusaLahan Graha Sentul"
+                    className="w-full px-3 py-2 text-xs border border-[#E2E6E1] rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#475569] mb-1">Nama Narahubung</label>
+                  <input
+                    value={editingDeveloper.contactPerson ?? ''}
+                    onChange={(e) => setEditingDeveloper({ ...editingDeveloper, contactPerson: e.target.value })}
+                    placeholder="Budi Santoso"
+                    className="w-full px-3 py-2 text-xs border border-[#E2E6E1] rounded-lg"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#475569] mb-1">Nomor WhatsApp</label>
+                  <input
+                    value={editingDeveloper.whatsapp ?? ''}
+                    onChange={(e) => setEditingDeveloper({ ...editingDeveloper, whatsapp: e.target.value })}
+                    placeholder="6281234567890"
+                    className="w-full px-3 py-2 text-xs font-mono border border-[#E2E6E1] rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#475569] mb-1">Nomor Telepon Kantor</label>
+                  <input
+                    value={editingDeveloper.phone ?? ''}
+                    onChange={(e) => setEditingDeveloper({ ...editingDeveloper, phone: e.target.value })}
+                    placeholder="021-87965401"
+                    className="w-full px-3 py-2 text-xs font-mono border border-[#E2E6E1] rounded-lg"
+                  />
+                </div>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-xs font-medium text-[#475569] mb-1">Email Resmi</label>
+                  <input
+                    type="email"
+                    value={editingDeveloper.email ?? ''}
+                    onChange={(e) => setEditingDeveloper({ ...editingDeveloper, email: e.target.value })}
+                    placeholder="marketing@pengembang.id"
+                    className="w-full px-3 py-2 text-xs border border-[#E2E6E1] rounded-lg"
+                  />
+                </div>
+                <div>
+                  <label className="block text-xs font-medium text-[#475569] mb-1">Website Resmi</label>
+                  <input
+                    type="text"
+                    value={editingDeveloper.website ?? ''}
+                    onChange={(e) => setEditingDeveloper({ ...editingDeveloper, website: e.target.value })}
+                    placeholder="https://pengembang.id"
+                    className="w-full px-3 py-2 text-xs border border-[#E2E6E1] rounded-lg"
+                  />
+                </div>
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#475569] mb-1">Jam Operasional Kantor</label>
+                <input
+                  value={editingDeveloper.officeHours ?? ''}
+                  onChange={(e) => setEditingDeveloper({ ...editingDeveloper, officeHours: e.target.value })}
+                  placeholder="Senin - Minggu, 09.00 - 17.00 WIB"
+                  className="w-full px-3 py-2 text-xs border border-[#E2E6E1] rounded-lg"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-[#475569] mb-1">Alamat Kantor Pemasaran</label>
+                <textarea
+                  rows={2}
+                  value={editingDeveloper.officeAddress ?? ''}
+                  onChange={(e) => setEditingDeveloper({ ...editingDeveloper, officeAddress: e.target.value })}
+                  placeholder="Jl. Boulevard Raya No. 1, ..."
+                  className="w-full px-3 py-2 text-xs border border-[#E2E6E1] rounded-lg"
+                />
+              </div>
+
+              <div className="border-t border-[#E2E6E1] pt-4 space-y-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div>
+                    <p className="text-xs font-semibold text-[#0F172A]">Koordinat Lokasi Kantor</p>
+                    <p className="text-[11px] text-[#64748B]">
+                      Otomatis ditampilkan sebagai penanda pada peta utama.
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2">
+                    {(devLatInput || devLngInput) && (
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setDevLatInput('');
+                          setDevLngInput('');
+                        }}
+                        className="px-2.5 py-1.5 text-[11px] text-[#64748B] hover:text-[#0F172A] border border-[#E2E6E1] rounded-md"
+                      >
+                        Kosongkan
+                      </button>
+                    )}
+                    <button
+                      type="button"
+                      disabled={devLocating}
+                      onClick={() => {
+                        setDevFormError('');
+                        if (!navigator.geolocation) {
+                          setDevFormError('Peramban tidak mendukung fitur GPS. Isi koordinat secara manual.');
+                          return;
+                        }
+                        setDevLocating(true);
+                        navigator.geolocation.getCurrentPosition(
+                          (pos) => {
+                            setDevLatInput(pos.coords.latitude.toFixed(6));
+                            setDevLngInput(pos.coords.longitude.toFixed(6));
+                            setDevLocating(false);
+                          },
+                          () => {
+                            setDevFormError('Gagal mengambil lokasi GPS. Pastikan izin lokasi diaktifkan atau isi manual.');
+                            setDevLocating(false);
+                          },
+                          { enableHighAccuracy: true, timeout: 10000 },
+                        );
+                      }}
+                      className="px-3 py-1.5 text-[11px] font-medium text-[#3D6B57] border border-[#C6D8CE] hover:bg-[#EAF1ED] rounded-md inline-flex items-center gap-1.5 disabled:opacity-60 whitespace-nowrap"
+                    >
+                      <LocateFixed className="w-3.5 h-3.5" />
+                      {devLocating ? 'Mengambil GPS...' : 'Ambil Lokasi GPS'}
+                    </button>
+                  </div>
+                </div>
+                <div className="grid grid-cols-2 gap-3">
+                  <div>
+                    <label className="block text-xs font-medium text-[#475569] mb-1">Latitude Kantor</label>
+                    <input
+                      type="number"
+                      step="0.000001"
+                      value={devLatInput}
+                      onChange={(e) => setDevLatInput(e.target.value)}
+                      placeholder="-6.565300"
+                      className="w-full px-3 py-2 text-xs font-mono border border-[#E2E6E1] rounded-lg"
+                    />
+                  </div>
+                  <div>
+                    <label className="block text-xs font-medium text-[#475569] mb-1">Longitude Kantor</label>
+                    <input
+                      type="number"
+                      step="0.000001"
+                      value={devLngInput}
+                      onChange={(e) => setDevLngInput(e.target.value)}
+                      placeholder="106.853500"
+                      className="w-full px-3 py-2 text-xs font-mono border border-[#E2E6E1] rounded-lg"
+                    />
+                  </div>
+                </div>
+              </div>
+
+              {devFormError && (
+                <p className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-md px-3 py-2">
+                  {devFormError}
+                </p>
+              )}
+            </div>
+            <div className="flex justify-end gap-2 px-6 py-4 border-t border-[#E2E6E1] bg-[#F7F8F6] rounded-b-xl">
+              <button
+                type="button"
+                onClick={() => setEditingDeveloper(null)}
+                className="px-4 py-2 text-xs text-[#475569]"
+              >
+                Batal
+              </button>
+              <button
+                type="submit"
+                disabled={devSaving}
+                className="px-4 py-2 text-xs font-medium text-white bg-[#3D6B57] hover:bg-[#2F5444] rounded-lg disabled:opacity-60"
+              >
+                {devSaving ? 'Menyimpan...' : 'Simpan Pengembang'}
+              </button>
+            </div>
+          </form>
+        </div>
+      )}
+
+      {/* MODAL: Edit Project */}
       {editingProject && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/45 p-4">
           <form
@@ -1494,6 +2041,7 @@ export function AdminDashboardView({
               e.preventDefault();
               await onSaveProject({
                 id: sanitizeId(editingProject.id || editingProject.name || `proj-${Date.now()}`),
+                developerId: editingProject.developerId || null,
                 name: (editingProject.name || 'Proyek Baru').trim(),
                 city: (editingProject.city || 'Indonesia').trim(),
                 address: editingProject.address || '',
@@ -1522,6 +2070,23 @@ export function AdminDashboardView({
                 aspectClass="aspect-[16/9]"
                 placeholder="https://contoh.id/foto-proyek.jpg"
               />
+              <div>
+                <label className="block text-xs font-medium text-[#475569] mb-1">Pengembang</label>
+                <select
+                  value={editingProject.developerId ?? ''}
+                  onChange={(e) =>
+                    setEditingProject({ ...editingProject, developerId: e.target.value || null })
+                  }
+                  className="w-full px-3 py-2 text-xs border border-[#E2E6E1] rounded-lg bg-white"
+                >
+                  <option value="">-- Belum ditentukan --</option>
+                  {developers.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.name}
+                    </option>
+                  ))}
+                </select>
+              </div>
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-[#475569] mb-1">Nama Proyek</label>
@@ -1859,7 +2424,12 @@ export function AdminDashboardView({
           <div className="w-full max-w-md bg-white border border-[#E2E6E1] rounded-xl shadow-2xl overflow-hidden">
             <div className="flex items-center justify-between px-6 py-4 border-b border-[#E2E6E1]">
               <h2 className="text-base font-semibold text-[#0F172A]">
-                Hapus {deleteTarget.kind === 'project' ? 'Proyek' : 'Cluster'}
+                Hapus{' '}
+                {deleteTarget.kind === 'developer'
+                  ? 'Pengembang'
+                  : deleteTarget.kind === 'project'
+                    ? 'Proyek'
+                    : 'Cluster'}
               </h2>
               <button
                 type="button"
@@ -1908,7 +2478,9 @@ export function AdminDashboardView({
                   setDeletingTarget(true);
                   setDeleteTargetError('');
                   try {
-                    if (deleteTarget.kind === 'project' && onDeleteProject) {
+                    if (deleteTarget.kind === 'developer' && onDeleteDeveloper) {
+                      await onDeleteDeveloper(deleteTarget.id, deleteConfirmText.trim());
+                    } else if (deleteTarget.kind === 'project' && onDeleteProject) {
                       await onDeleteProject(deleteTarget.id, deleteConfirmText.trim());
                     } else if (deleteTarget.kind === 'cluster' && onDeleteCluster) {
                       await onDeleteCluster(deleteTarget.id, deleteConfirmText.trim());

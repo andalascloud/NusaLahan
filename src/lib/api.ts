@@ -1,6 +1,7 @@
 import {
   INITIAL_CLUSTERS,
   INITIAL_CUSTOM_LAYERS,
+  INITIAL_DEVELOPERS,
   INITIAL_HOUSE_TYPES,
   INITIAL_LOTS,
   INITIAL_PROJECTS,
@@ -10,6 +11,7 @@ import type {
   BookingStatus,
   Cluster,
   CustomLayer,
+  Developer,
   FinancialTransaction,
   HouseType,
   KprSchemeSnapshot,
@@ -80,6 +82,7 @@ export interface BootstrapStatus {
 }
 
 export interface CatalogBundle {
+  developers: Developer[];
   projects: Project[];
   clusters: Cluster[];
   houseTypes: HouseType[];
@@ -157,6 +160,7 @@ export async function fetchCatalogBundle(): Promise<CatalogBundle> {
     const health = await fetchHealth();
     if (health.mode !== 'postgres' || !health.database) {
       return {
+        developers: INITIAL_DEVELOPERS,
         projects: INITIAL_PROJECTS,
         clusters: INITIAL_CLUSTERS,
         houseTypes: INITIAL_HOUSE_TYPES,
@@ -169,11 +173,13 @@ export async function fetchCatalogBundle(): Promise<CatalogBundle> {
     const data = await apiFetch<CatalogBundle>('/api/catalog');
     return {
       ...data,
+      developers: Array.isArray(data.developers) ? data.developers : [],
       isPersisted: true,
       mvtEnabled: true,
     };
   } catch {
     return {
+      developers: INITIAL_DEVELOPERS,
       projects: INITIAL_PROJECTS,
       clusters: INITIAL_CLUSTERS,
       houseTypes: INITIAL_HOUSE_TYPES,
@@ -221,6 +227,26 @@ export async function updateUserRoleApi(uid: string, role: UserRole): Promise<Us
     body: JSON.stringify({ role }),
   });
   return res.user;
+}
+
+export async function saveDeveloperApi(
+  developer: Omit<Developer, 'createdAt' | 'updatedAt'>,
+): Promise<Developer> {
+  const res = await apiFetch<{ developer: Developer }>(
+    `/api/developers/${encodeURIComponent(developer.id)}`,
+    {
+      method: 'PUT',
+      body: JSON.stringify(developer),
+    },
+  );
+  return res.developer;
+}
+
+export async function deleteDeveloperApi(developerId: string, confirmName: string): Promise<void> {
+  await apiFetch(`/api/developers/${encodeURIComponent(developerId)}`, {
+    method: 'DELETE',
+    body: JSON.stringify({ confirmName }),
+  });
 }
 
 export async function saveProjectApi(project: Omit<Project, 'createdAt' | 'updatedAt'>): Promise<Project> {

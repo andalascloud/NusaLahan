@@ -1,6 +1,7 @@
 import type {
   Cluster,
   CustomLayer,
+  Developer,
   HouseType,
   LngLatPoint,
   Lot,
@@ -52,9 +53,52 @@ function lineMeters(
   }));
 }
 
+export const INITIAL_DEVELOPERS: Developer[] = [
+  {
+    id: 'dev-nusaland-sentul',
+    name: 'PT NusaLahan Graha Sentul',
+    contactPerson: 'Budi Santoso',
+    whatsapp: '6281234567801',
+    phone: '021-87965401',
+    email: 'sentul@nusalahan.id',
+    website: 'https://nusalahan.id',
+    officeAddress: 'Marketing Gallery Sentul Asri, Jl. Boulevard Sentul Raya KM 4, Babakan Madang, Bogor',
+    officeHours: 'Senin - Minggu, 09.00 - 17.00 WIB',
+    officeLat: -6.5653,
+    officeLng: 106.8535,
+  },
+  {
+    id: 'dev-parahyangan-hunian',
+    name: 'PT Parahyangan Hunian Lestari',
+    contactPerson: 'Rina Wijaya',
+    whatsapp: '6281234567802',
+    phone: '022-2508912',
+    email: 'bandung@nusalahan.id',
+    website: 'https://nusalahan.id',
+    officeAddress: 'Galeri Pemasaran Dago Atas, Jl. Ir. H. Juanda Utara No. 88, Cimenyan, Bandung',
+    officeHours: 'Senin - Sabtu, 08.30 - 17.00 WIB',
+    officeLat: -6.8629,
+    officeLng: 107.6232,
+  },
+  {
+    id: 'dev-mataram-karya',
+    name: 'PT Mataram Karya Properti',
+    contactPerson: 'Hendra Pratama',
+    whatsapp: '6281234567803',
+    phone: '0274-558210',
+    email: 'jogja@nusalahan.id',
+    website: 'https://nusalahan.id',
+    officeAddress: 'Kantor Pemasaran Sleman Courtyard, Jl. Palagan Tentara Pelajar KM 9, Ngaglik, Sleman',
+    officeHours: 'Senin - Minggu, 09.00 - 16.30 WIB',
+    officeLat: -7.7166,
+    officeLng: 110.3811,
+  },
+];
+
 export const INITIAL_PROJECTS: Project[] = [
   {
     id: 'proj-sentul-asri',
+    developerId: 'dev-nusaland-sentul',
     name: 'Sentul Asri Park',
     city: 'Bogor',
     address: 'Jl. Boulevard Sentul Raya KM 4, Babakan Madang, Kab. Bogor',
@@ -73,6 +117,7 @@ export const INITIAL_PROJECTS: Project[] = [
   },
   {
     id: 'proj-dago-veranda',
+    developerId: 'dev-parahyangan-hunian',
     name: 'Dago Veranda Residence',
     city: 'Bandung',
     address: 'Jl. Ir. H. Juanda Utara No. 88, Cimenyan, Bandung',
@@ -91,6 +136,7 @@ export const INITIAL_PROJECTS: Project[] = [
   },
   {
     id: 'proj-sleman-courtyard',
+    developerId: 'dev-mataram-karya',
     name: 'Sleman Courtyard Homes',
     city: 'Yogyakarta',
     address: 'Jl. Palagan Tentara Pelajar KM 9, Ngaglik, Sleman',
