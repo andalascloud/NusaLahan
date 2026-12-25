@@ -6,7 +6,6 @@ import {
   ChevronRight,
   Clock,
   Compass,
-  Crosshair,
   ExternalLink,
   Eye,
   EyeOff,
@@ -118,10 +117,12 @@ export function LotMapView({
   const styleLoadedRef = useRef(false);
   const labelMarkersRef = useRef<maplibregl.Marker[]>([]);
   const developerMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const projectLocationMarkersRef = useRef<maplibregl.Marker[]>([]);
   const locationMarkerRef = useRef<maplibregl.Marker | null>(null);
   const hasAttemptedGeoRef = useRef(false);
   const initialSelectedLotRef = useRef(selectedLotId);
   const [selectedDeveloperId, setSelectedDeveloperId] = useState<string | null>(null);
+  const [selectedProjectLocationId, setSelectedProjectLocationId] = useState<string | null>(null);
 
   const [mapReady, setMapReady] = useState(false);
   const [styleRevision, setStyleRevision] = useState(0);
@@ -314,6 +315,10 @@ export function LotMapView({
       setMapReady(false);
       labelMarkersRef.current.forEach((m) => m.remove());
       labelMarkersRef.current = [];
+      developerMarkersRef.current.forEach((m) => m.remove());
+      developerMarkersRef.current = [];
+      projectLocationMarkersRef.current.forEach((m) => m.remove());
+      projectLocationMarkersRef.current = [];
       locationMarkerRef.current?.remove();
       locationMarkerRef.current = null;
       map.remove();
@@ -625,6 +630,7 @@ export function LotMapView({
       el.addEventListener('click', (ev) => {
         ev.stopPropagation();
         selectLotRef.current(null);
+        setSelectedProjectLocationId(null);
         setSelectedDeveloperId(proj.id);
         map.flyTo({
           center: [proj.centerLng, proj.centerLat],
@@ -633,7 +639,7 @@ export function LotMapView({
         });
       });
 
-      return new maplibregl.Marker({ element: el, anchor: 'bottom' })
+      return new maplibregl.Marker({ element: el, anchor: 'bottom', offset: [0, -6] })
         .setLngLat([proj.centerLng, proj.centerLat])
         .addTo(map);
     });
@@ -646,10 +652,81 @@ export function LotMapView({
     };
   }, [mapReady, projects, selectedDeveloperId, basemapMode]);
 
-  // Clear developer popup when a lot is selected
+  // Automatic Lokasi Proyek (cluster) markers for all locations with valid coordinates
+  useEffect(() => {
+    const map = mapRef.current;
+    projectLocationMarkersRef.current.forEach((m) => m.remove());
+    projectLocationMarkersRef.current = [];
+    if (!map || !mapReady) return;
+
+    const validLocations = clusters.filter((c) =>
+      hasValidCoordinates(c.centerLat, c.centerLng),
+    );
+
+    const markers = validLocations.map((loc) => {
+      const isSelected = loc.id === selectedProjectLocationId;
+      const el = document.createElement('button');
+      el.type = 'button';
+      el.setAttribute('aria-label', `Ringkasan lokasi proyek ${loc.name}`);
+      el.className = isSelected
+        ? 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-[#0F172A] text-white border-2 border-white shadow-lg cursor-pointer select-none whitespace-nowrap text-[11px] font-semibold transition-transform scale-105'
+        : 'inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-white/95 hover:bg-white text-[#0F172A] border border-[#CBD5CB] hover:border-[#3D6B57] shadow-md cursor-pointer select-none whitespace-nowrap text-[11px] font-semibold transition-transform hover:scale-105';
+
+      const iconWrap = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      iconWrap.setAttribute('viewBox', '0 0 24 24');
+      iconWrap.setAttribute('width', '12');
+      iconWrap.setAttribute('height', '12');
+      iconWrap.setAttribute('fill', 'none');
+      iconWrap.setAttribute('stroke', isSelected ? '#FFFFFF' : '#3D6B57');
+      iconWrap.setAttribute('stroke-width', '2.2');
+      iconWrap.setAttribute('stroke-linecap', 'round');
+      iconWrap.setAttribute('stroke-linejoin', 'round');
+      const pinPath = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+      pinPath.setAttribute('d', 'M20 10c0 6-8 12-8 12s-8-6-8-12a8 8 0 0 1 16 0Z');
+      const pinCircle = document.createElementNS('http://www.w3.org/2000/svg', 'circle');
+      pinCircle.setAttribute('cx', '12');
+      pinCircle.setAttribute('cy', '10');
+      pinCircle.setAttribute('r', '3');
+      iconWrap.appendChild(pinPath);
+      iconWrap.appendChild(pinCircle);
+
+      const labelSpan = document.createElement('span');
+      const shortName = loc.name.trim();
+      labelSpan.textContent = shortName.length > 24 ? `${shortName.slice(0, 22)}…` : shortName;
+
+      el.appendChild(iconWrap);
+      el.appendChild(labelSpan);
+
+      el.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        selectLotRef.current(null);
+        setSelectedDeveloperId(null);
+        setSelectedProjectLocationId(loc.id);
+        map.flyTo({
+          center: [loc.centerLng, loc.centerLat],
+          zoom: Math.max(map.getZoom(), 16.8),
+          duration: 600,
+        });
+      });
+
+      return new maplibregl.Marker({ element: el, anchor: 'top', offset: [0, 6] })
+        .setLngLat([loc.centerLng, loc.centerLat])
+        .addTo(map);
+    });
+
+    projectLocationMarkersRef.current = markers;
+
+    return () => {
+      markers.forEach((m) => m.remove());
+      projectLocationMarkersRef.current = [];
+    };
+  }, [mapReady, clusters, selectedProjectLocationId, basemapMode]);
+
+  // Clear developer and project location popups when a lot is selected
   useEffect(() => {
     if (selectedLotId) {
       setSelectedDeveloperId(null);
+      setSelectedProjectLocationId(null);
     }
   }, [selectedLotId]);
 
@@ -659,6 +736,7 @@ export function LotMapView({
     const proj = projects.find((p) => p.id === focusDeveloperId);
     if (proj && hasValidCoordinates(proj.centerLat, proj.centerLng)) {
       selectLotRef.current(null);
+      setSelectedProjectLocationId(null);
       setSelectedDeveloperId(proj.id);
       flyToLocation(proj.centerLng, proj.centerLat, 17);
     }
@@ -668,6 +746,51 @@ export function LotMapView({
   const selectedDeveloper = useMemo(
     () => (selectedDeveloperId ? projects.find((p) => p.id === selectedDeveloperId) ?? null : null),
     [projects, selectedDeveloperId],
+  );
+
+  const selectedProjectLocation = useMemo(() => {
+    if (!selectedProjectLocationId) return null;
+    const loc = clusters.find((c) => c.id === selectedProjectLocationId);
+    if (!loc) return null;
+    const dev = projects.find((p) => p.id === loc.projectId) ?? null;
+    const locLots = lots.filter((l) => l.clusterId === loc.id);
+    const available = locLots.filter((l) => l.status === 'available').length;
+    const booked = locLots.filter((l) => l.status === 'booked').length;
+    const reserved = locLots.filter((l) => l.status === 'reserved').length;
+    const sold = locLots.filter((l) => l.status === 'sold').length;
+    const availablePrices = locLots.filter((l) => l.status === 'available').map((l) => l.price);
+    const allPrices = locLots.map((l) => l.price);
+    const startingPrice =
+      availablePrices.length > 0
+        ? Math.min(...availablePrices)
+        : allPrices.length > 0
+          ? Math.min(...allPrices)
+          : null;
+    return {
+      loc,
+      dev,
+      total: locLots.length,
+      available,
+      booked,
+      reserved,
+      sold,
+      startingPrice,
+      priceIsFromAvailable: availablePrices.length > 0,
+    };
+  }, [selectedProjectLocationId, clusters, projects, lots]);
+
+  const targetFocusLocation = useMemo(() => {
+    const selectedFromFilter =
+      clusterFilter !== 'all' ? projectClusters.find((c) => c.id === clusterFilter) : undefined;
+    const candidate =
+      selectedFromFilter ?? projectClusters.find((c) => c.isDefault) ?? projectClusters[0];
+    return candidate && hasValidCoordinates(candidate.centerLat, candidate.centerLng)
+      ? candidate
+      : null;
+  }, [clusterFilter, projectClusters]);
+
+  const hasValidDeveloperFocus = Boolean(
+    activeProject && hasValidCoordinates(activeProject.centerLat, activeProject.centerLng),
   );
 
   const handleSelectProject = (projectId: string) => {
@@ -996,22 +1119,48 @@ export function LotMapView({
 
         <button
           type="button"
+          disabled={!hasValidDeveloperFocus}
           onClick={() => {
-            if (activeProject) {
-              const defCluster = projectClusters.find((c) => c.isDefault);
-              if (defCluster) {
-                flyToLocation(defCluster.centerLng, defCluster.centerLat, defCluster.defaultZoom);
-              } else {
-                flyToLocation(activeProject.centerLng, activeProject.centerLat, activeProject.defaultZoom);
-              }
+            if (!activeProject || !hasValidCoordinates(activeProject.centerLat, activeProject.centerLng)) {
+              return;
             }
+            onSelectLot(null);
+            setSelectedProjectLocationId(null);
+            setSelectedDeveloperId(activeProject.id);
+            flyToLocation(activeProject.centerLng, activeProject.centerLat, activeProject.defaultZoom);
           }}
-          className="min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 flex items-center justify-center md:px-2.5 md:py-1.5 bg-white/95 backdrop-blur border border-[#E2E6E1] hover:border-[#3D6B57] rounded-xl md:rounded-lg text-xs font-medium text-[#0F172A] shadow-md md:shadow-xs md:inline-flex md:gap-1.5 whitespace-nowrap"
-          title="Pusatkan ke area pengembang"
-          aria-label="Pusatkan ke area pengembang"
+          className="min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 flex items-center justify-center md:px-2.5 md:py-1.5 bg-white/95 backdrop-blur border border-[#E2E6E1] hover:border-[#3D6B57] rounded-xl md:rounded-lg text-xs font-medium text-[#0F172A] shadow-md md:shadow-xs md:inline-flex md:gap-1.5 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+          title="Pusatkan ke lokasi pengembang aktif"
+          aria-label="Pusatkan ke lokasi pengembang"
         >
-          <Crosshair className="w-4 h-4 md:w-3.5 md:h-3.5 text-[#3D6B57]" />
+          <Building2 className="w-4 h-4 md:w-3.5 md:h-3.5 text-[#3D6B57]" />
           <span className="hidden md:inline">Pengembang</span>
+        </button>
+
+        <button
+          type="button"
+          disabled={!targetFocusLocation}
+          onClick={() => {
+            if (!targetFocusLocation) return;
+            onSelectLot(null);
+            setSelectedDeveloperId(null);
+            setSelectedProjectLocationId(targetFocusLocation.id);
+            flyToLocation(
+              targetFocusLocation.centerLng,
+              targetFocusLocation.centerLat,
+              targetFocusLocation.defaultZoom,
+            );
+          }}
+          className="min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 flex items-center justify-center md:px-2.5 md:py-1.5 bg-white/95 backdrop-blur border border-[#E2E6E1] hover:border-[#3D6B57] rounded-xl md:rounded-lg text-xs font-medium text-[#0F172A] shadow-md md:shadow-xs md:inline-flex md:gap-1.5 whitespace-nowrap disabled:opacity-50 disabled:cursor-not-allowed"
+          title={
+            targetFocusLocation
+              ? `Pusatkan ke lokasi proyek ${targetFocusLocation.name}`
+              : 'Belum ada lokasi proyek berkoordinat valid'
+          }
+          aria-label="Pusatkan ke lokasi proyek"
+        >
+          <MapPin className="w-4 h-4 md:w-3.5 md:h-3.5 text-[#3D6B57]" />
+          <span className="hidden md:inline">Proyek</span>
         </button>
 
         <button
@@ -1240,6 +1389,7 @@ export function LotMapView({
                         onChangeProject(selectedDeveloper.id);
                         setClusterFilter(loc.id);
                         setSelectedDeveloperId(null);
+                        setSelectedProjectLocationId(loc.id);
                         flyToLocation(loc.centerLng, loc.centerLat, loc.defaultZoom);
                       }}
                       className="px-2 py-1 text-[11px] font-medium text-[#0F172A] bg-[#F0F3F0] hover:bg-[#EAF1ED] hover:text-[#244235] rounded-md transition-colors"
@@ -1294,6 +1444,177 @@ export function LotMapView({
                   </a>
                 )}
               </div>
+            </div>
+          </div>
+        );
+      })()}
+
+      {/* Lokasi Proyek Summary Popup Card */}
+      {selectedProjectLocation && !selectedLot && !selectedDeveloper && (() => {
+        const { loc, dev, total, available, booked, reserved, sold, startingPrice, priceIsFromAvailable } =
+          selectedProjectLocation;
+        const waUrl = dev ? buildWhatsappUrl(dev.whatsapp, `${loc.name} — ${dev.name}`) : null;
+        const telUrl = dev ? buildSafeTelUrl(dev.phone) : null;
+        const mailUrl = dev ? buildSafeMailtoUrl(dev.email) : null;
+        const webUrl = dev ? buildSafeWebsiteUrl(dev.website) : null;
+        return (
+          <div
+            role="dialog"
+            aria-label={`Ringkasan proyek ${loc.name}`}
+            className="fixed md:absolute inset-x-3 md:inset-x-auto bottom-14 md:bottom-12 md:right-4 z-30 w-auto md:w-[356px] max-h-[68vh] overflow-y-auto bg-white border border-[#E2E6E1] rounded-xl shadow-lg p-4 space-y-3"
+          >
+            <div className="flex items-start justify-between gap-2">
+              <div className="min-w-0">
+                <p className="text-[11px] font-medium text-[#3D6B57] inline-flex items-center gap-1">
+                  <MapPin className="w-3.5 h-3.5 shrink-0" />
+                  <span>
+                    Lokasi Proyek{loc.code ? ` · ${loc.code}` : ''}
+                  </span>
+                </p>
+                <h3 className="text-sm font-bold text-[#0F172A] mt-0.5 leading-snug">
+                  {loc.name}
+                </h3>
+                {dev && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSelectedProjectLocationId(null);
+                      setSelectedDeveloperId(dev.id);
+                      if (hasValidCoordinates(dev.centerLat, dev.centerLng)) {
+                        flyToLocation(dev.centerLng, dev.centerLat, Math.max(mapRef.current?.getZoom() ?? 16, 16.5));
+                      }
+                    }}
+                    className="text-xs text-[#475569] hover:text-[#3D6B57] hover:underline mt-0.5 inline-flex items-center gap-1 text-left cursor-pointer"
+                  >
+                    <Building2 className="w-3 h-3 shrink-0" />
+                    <span className="truncate">{dev.name}</span>
+                  </button>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => setSelectedProjectLocationId(null)}
+                className="p-1.5 text-[#64748B] hover:text-[#0F172A] hover:bg-[#F0F3F0] rounded-md shrink-0"
+                aria-label="Tutup ringkasan proyek"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Unit Availability Summary Grid */}
+            <div className="border-y border-[#E2E6E1] py-3 space-y-2">
+              <div className="grid grid-cols-4 divide-x divide-[#E2E6E1] text-center">
+                <div className="px-1">
+                  <p className="font-mono text-base font-bold tabular-nums text-[#3D6B57]">{available}</p>
+                  <p className="text-[10px] text-[#64748B]">Tersedia</p>
+                </div>
+                <div className="px-1">
+                  <p className="font-mono text-base font-bold tabular-nums text-[#B45309]">{booked}</p>
+                  <p className="text-[10px] text-[#64748B]">Dipesan</p>
+                </div>
+                <div className="px-1">
+                  <p className="font-mono text-base font-bold tabular-nums text-[#0F172A]">{sold}</p>
+                  <p className="text-[10px] text-[#64748B]">Terjual</p>
+                </div>
+                <div className="px-1">
+                  <p className="font-mono text-base font-bold tabular-nums text-[#475569]">{total}</p>
+                  <p className="text-[10px] text-[#64748B]">Total</p>
+                </div>
+              </div>
+              {reserved > 0 && (
+                <p className="text-[10px] text-[#64748B] text-center">
+                  Termasuk <span className="font-mono font-semibold tabular-nums">{reserved}</span> unit status Hold.
+                </p>
+              )}
+              <div className="flex items-baseline justify-between pt-2 border-t border-[#E2E6E1]/70 text-xs">
+                <span className="text-[#64748B]">
+                  {startingPrice !== null && !priceIsFromAvailable ? 'Harga Terakhir' : 'Harga Mulai'}
+                </span>
+                <span className="font-mono font-semibold tabular-nums text-[#0F172A]">
+                  {startingPrice !== null ? formatIDR(startingPrice) : 'Belum ada unit'}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-1.5 text-xs text-[#475569]">
+              {loc.description && (
+                <p className="leading-relaxed">{loc.description}</p>
+              )}
+              {dev?.city && (
+                <p className="text-[11px] text-[#64748B]">
+                  Kota: <span className="text-[#0F172A] font-medium">{dev.city}</span>
+                </p>
+              )}
+              {hasValidCoordinates(loc.centerLat, loc.centerLng) && (
+                <p className="font-mono text-[10px] text-[#64748B] tabular-nums">
+                  {loc.centerLat.toFixed(6)}, {loc.centerLng.toFixed(6)}
+                </p>
+              )}
+            </div>
+
+            <div className="border-t border-[#E2E6E1] pt-3 space-y-2">
+              <button
+                type="button"
+                onClick={() => {
+                  if (dev && dev.id !== activeProjectId) {
+                    onChangeProject(dev.id);
+                  }
+                  setClusterFilter(loc.id);
+                  setIsListOpen(true);
+                  setSelectedProjectLocationId(null);
+                  flyToLocation(loc.centerLng, loc.centerLat, loc.defaultZoom);
+                }}
+                className="w-full py-2 px-3 text-xs font-medium text-[#0F172A] bg-[#F0F3F0] hover:bg-[#EAF1ED] hover:text-[#244235] rounded-lg inline-flex items-center justify-center gap-1.5 transition-colors"
+              >
+                <Layers className="w-3.5 h-3.5 text-[#3D6B57]" />
+                Lihat Kavling di Sini ({total})
+              </button>
+
+              {waUrl && (
+                <a
+                  href={waUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="w-full py-2 px-3 text-xs font-medium text-white bg-[#3D6B57] hover:bg-[#2F5444] rounded-lg inline-flex items-center justify-center gap-1.5 transition-colors"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  Chat WhatsApp Pengembang
+                </a>
+              )}
+
+              {(telUrl || mailUrl || webUrl) && (
+                <div className="flex flex-wrap items-center gap-2">
+                  {telUrl && (
+                    <a
+                      href={telUrl}
+                      className="flex-1 min-w-[84px] py-1.5 px-2.5 text-[11px] font-medium text-[#0F172A] border border-[#E2E6E1] hover:border-[#3D6B57] rounded-lg inline-flex items-center justify-center gap-1"
+                    >
+                      <Phone className="w-3.5 h-3.5" />
+                      Telepon
+                    </a>
+                  )}
+                  {mailUrl && (
+                    <a
+                      href={mailUrl}
+                      className="flex-1 min-w-[84px] py-1.5 px-2.5 text-[11px] font-medium text-[#0F172A] border border-[#E2E6E1] hover:border-[#3D6B57] rounded-lg inline-flex items-center justify-center gap-1"
+                    >
+                      <Mail className="w-3.5 h-3.5" />
+                      Email
+                    </a>
+                  )}
+                  {webUrl && (
+                    <a
+                      href={webUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="flex-1 min-w-[84px] py-1.5 px-2.5 text-[11px] font-medium text-[#0F172A] border border-[#E2E6E1] hover:border-[#3D6B57] rounded-lg inline-flex items-center justify-center gap-1"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      Website
+                    </a>
+                  )}
+                </div>
+              )}
             </div>
           </div>
         );
