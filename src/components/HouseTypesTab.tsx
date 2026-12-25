@@ -2,6 +2,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Edit3, Home, Plus, Trash2, X } from 'lucide-react';
 import type { Cluster, HouseType, Lot, Project } from '../types/domain';
 import { formatIDR, sanitizeId } from '../lib/formatters';
+import { SafeImage } from './SafeImage';
+import { ImageFieldInput } from './ImageFieldInput';
 
 interface HouseTypesTabProps {
   projects: Project[];
@@ -27,6 +29,7 @@ interface HouseTypeFormState {
   carport: number;
   electricityVa: number;
   basePrice: number;
+  imageUrl: string;
   tagline: string;
   description: string;
   roofSpec: string;
@@ -48,6 +51,7 @@ function buildEmptyForm(defaultProjectId: string): HouseTypeFormState {
     carport: 1,
     electricityVa: 1300,
     basePrice: 850_000_000,
+    imageUrl: '',
     tagline: '',
     description: '',
     roofSpec: '',
@@ -170,6 +174,7 @@ export function HouseTypesTab({
       carport: ht.carport ?? 1,
       electricityVa: ht.electricityVa ?? 1300,
       basePrice: ht.basePrice,
+      imageUrl: ht.imageUrl ?? '',
       tagline: ht.tagline ?? '',
       description: ht.description ?? '',
       roofSpec: ht.roofSpec ?? '',
@@ -214,6 +219,7 @@ export function HouseTypesTab({
         carport: Math.max(0, Number(form.carport) || 0),
         electricityVa: Math.max(450, Number(form.electricityVa) || 1300),
         basePrice: Math.max(50_000_000, Number(form.basePrice) || 500_000_000),
+        imageUrl: form.imageUrl.trim() || undefined,
         tagline: form.tagline.trim() || undefined,
         description: form.description.trim() || undefined,
         roofSpec: form.roofSpec.trim() || undefined,
@@ -361,17 +367,28 @@ export function HouseTypesTab({
                   return (
                     <tr key={ht.id} className="hover:bg-[#F7F8F6]">
                       <td className="px-4 py-3">
-                        <div className="flex items-center gap-2">
-                          <span className="font-mono text-[11px] font-semibold text-[#3D6B57]">
-                            {ht.code}
-                          </span>
-                          <span className="font-semibold text-[#0F172A]">{ht.name}</span>
-                        </div>
-                        {ht.tagline && (
-                          <div className="text-[11px] text-[#64748B] mt-0.5 truncate max-w-xs">
-                            {ht.tagline}
+                        <div className="flex items-center gap-3">
+                          <div className="w-16 h-12 rounded-md overflow-hidden border border-[#E2E6E1] bg-[#F7F8F6] shrink-0">
+                            <SafeImage
+                              src={ht.imageUrl}
+                              alt={ht.name}
+                              className="w-full h-full object-cover"
+                            />
                           </div>
-                        )}
+                          <div className="min-w-0">
+                            <div className="flex items-center gap-2">
+                              <span className="font-mono text-[11px] font-semibold text-[#3D6B57]">
+                                {ht.code}
+                              </span>
+                              <span className="font-semibold text-[#0F172A] truncate">{ht.name}</span>
+                            </div>
+                            {ht.tagline && (
+                              <div className="text-[11px] text-[#64748B] mt-0.5 truncate max-w-xs">
+                                {ht.tagline}
+                              </div>
+                            )}
+                          </div>
+                        </div>
                       </td>
                       <td className="px-4 py-3">
                         <div className="font-medium text-[#0F172A]">{proj?.name ?? ht.projectId}</div>
@@ -589,6 +606,14 @@ export function HouseTypesTab({
                   />
                 </div>
               </div>
+
+              <ImageFieldInput
+                label="Foto Tipe Rumah"
+                value={form.imageUrl}
+                onChange={(nextUrl) => setForm((f) => ({ ...f, imageUrl: nextUrl }))}
+                aspectClass="aspect-[4/3]"
+                placeholder="https://contoh.id/foto-tipe-rumah.jpg"
+              />
 
               <div>
                 <label className="block font-medium text-[#475569] mb-1">Tagline Singkat</label>

@@ -44,6 +44,8 @@ import { AdminSitePagesTab } from './AdminSitePagesTab';
 import { AdminUsersTab } from './AdminUsersTab';
 import { HouseTypesTab } from './HouseTypesTab';
 import { PolygonVertexEditor } from './PolygonVertexEditor';
+import { SafeImage } from './SafeImage';
+import { ImageFieldInput } from './ImageFieldInput';
 import { BASELINE_MONTHLY_REVENUE } from '../data/catalogSeed';
 import {
   downloadCsv,
@@ -1095,7 +1097,15 @@ export function AdminDashboardView({
               const pCls = clusters.filter((c) => c.projectId === p.id);
               const pHts = houseTypes.filter((h) => h.projectId === p.id);
               return (
-                <div key={p.id} className="bg-white border border-[#E2E6E1] rounded-xl p-5 flex flex-col gap-4">
+                <div key={p.id} className="bg-white border border-[#E2E6E1] rounded-xl overflow-hidden flex flex-col">
+                  <div className="relative aspect-[16/9] w-full bg-[#F7F8F6] border-b border-[#E2E6E1]">
+                    <SafeImage
+                      src={p.heroImage}
+                      alt={p.name}
+                      className="w-full h-full object-cover"
+                    />
+                  </div>
+                  <div className="p-5 flex flex-col gap-4 flex-1">
                   <div className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <p className="text-xs text-[#64748B] font-mono tabular-nums">
@@ -1234,6 +1244,7 @@ export function AdminDashboardView({
                         Hapus Proyek
                       </button>
                     )}
+                  </div>
                   </div>
                 </div>
               );
@@ -1495,7 +1506,7 @@ export function AdminDashboardView({
               });
               setEditingProject(null);
             }}
-            className="w-full max-w-lg bg-white border border-[#E2E6E1] rounded-xl"
+            className="w-full max-w-xl max-h-[90vh] overflow-y-auto bg-white border border-[#E2E6E1] rounded-xl"
           >
             <div className="flex items-center justify-between px-6 py-4 border-b border-[#E2E6E1]">
               <h2 className="text-base font-semibold text-[#0F172A]">Informasi Proyek</h2>
@@ -1504,6 +1515,13 @@ export function AdminDashboardView({
               </button>
             </div>
             <div className="p-6 space-y-4">
+              <ImageFieldInput
+                label="Foto Utama Proyek"
+                value={editingProject.heroImage ?? ''}
+                onChange={(nextUrl) => setEditingProject({ ...editingProject, heroImage: nextUrl })}
+                aspectClass="aspect-[16/9]"
+                placeholder="https://contoh.id/foto-proyek.jpg"
+              />
               <div className="grid grid-cols-2 gap-3">
                 <div>
                   <label className="block text-xs font-medium text-[#475569] mb-1">Nama Proyek</label>

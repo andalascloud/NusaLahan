@@ -818,6 +818,20 @@ export function registerApiRoutes(
       res.status(400).json({ error: 'Nama proyek dan kota wajib diisi.' });
       return;
     }
+    const rawHeroImage = typeof b.heroImage === 'string' ? b.heroImage.trim() : '';
+    const isSafeHeroImage =
+      !rawHeroImage ||
+      rawHeroImage.startsWith('https://') ||
+      rawHeroImage.startsWith('http://') ||
+      rawHeroImage.startsWith('/') ||
+      /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(rawHeroImage);
+    if (!isSafeHeroImage) {
+      res.status(400).json({ error: 'Format gambar proyek tidak valid. Gunakan URL http/https atau file JPG/PNG/WebP.' });
+      return;
+    }
+    const heroImage = rawHeroImage
+      ? rawHeroImage.slice(0, rawHeroImage.startsWith('data:image/') ? 1_500_000 : 500)
+      : null;
     try {
       const result = await getPool().query(
         `INSERT INTO projects (id, name, city, address, description, center_lng, center_lat, default_zoom, hero_image, highlights)
@@ -843,7 +857,7 @@ export function registerApiRoutes(
           Number(b.centerLng) || 100.401205,
           Number(b.centerLat) || -0.902037,
           Number(b.defaultZoom) || 15.5,
-          b.heroImage ? String(b.heroImage).slice(0, 320) : null,
+          heroImage,
           JSON.stringify(Array.isArray(b.highlights) ? b.highlights.slice(0, 8) : []),
         ],
       );
@@ -1034,6 +1048,20 @@ export function registerApiRoutes(
       res.status(400).json({ error: 'Proyek, nama tipe rumah, dan kode wajib diisi.' });
       return;
     }
+    const rawImageUrl = typeof b.imageUrl === 'string' ? b.imageUrl.trim() : '';
+    const isSafeImageUrl =
+      !rawImageUrl ||
+      rawImageUrl.startsWith('https://') ||
+      rawImageUrl.startsWith('http://') ||
+      rawImageUrl.startsWith('/') ||
+      /^data:image\/(jpeg|jpg|png|webp);base64,/i.test(rawImageUrl);
+    if (!isSafeImageUrl) {
+      res.status(400).json({ error: 'Format gambar tipe rumah tidak valid. Gunakan URL http/https atau file JPG/PNG/WebP.' });
+      return;
+    }
+    const imageUrl = rawImageUrl
+      ? rawImageUrl.slice(0, rawImageUrl.startsWith('data:image/') ? 1_500_000 : 500)
+      : null;
     try {
       const result = await getPool().query(
         `INSERT INTO house_types (
@@ -1073,7 +1101,7 @@ export function registerApiRoutes(
           Math.max(0, Math.round(Number(b.carport) || 1)),
           Math.max(450, Math.round(Number(b.electricityVa) || 1300)),
           Math.max(1, Math.round(Number(b.basePrice) || 450_000_000)),
-          b.imageUrl ? String(b.imageUrl).slice(0, 320) : null,
+          imageUrl,
           b.tagline ? String(b.tagline).slice(0, 160) : null,
           b.description ? String(b.description).slice(0, 1000) : null,
           b.roofSpec ? String(b.roofSpec).slice(0, 160) : null,
