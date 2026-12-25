@@ -85,6 +85,13 @@ interface AdminDashboardViewProps {
     kind: string;
     coords: { lng: number; lat: number }[];
   }) => Promise<CustomLayer>;
+  onUpdateGlobalRoadSegment?: (params: {
+    extId: string;
+    name: string;
+    kind: string;
+    coords: { lng: number; lat: number }[];
+  }) => Promise<{ extId: string; name: string; kind: string; coords: { lng: number; lat: number }[]; lengthMeters: number }>;
+  onDeleteGlobalRoadSegment?: (extId: string) => Promise<void>;
   onRecordPayment: (params: {
     booking: Booking;
     type: TransactionType;
@@ -153,6 +160,8 @@ export function AdminDashboardView({
   onSaveHouseType,
   onDeleteHouseType,
   onAddGlobalRoadSegment,
+  onUpdateGlobalRoadSegment,
+  onDeleteGlobalRoadSegment,
   onRecordPayment,
   onVerifyTransaction,
   onCreateUser,
@@ -568,6 +577,10 @@ export function AdminDashboardView({
           onSaveCluster={onSaveCluster}
           onSaveHouseType={onSaveHouseType}
           onAddGlobalRoadSegment={onAddGlobalRoadSegment}
+          onUpdateGlobalRoadSegment={onUpdateGlobalRoadSegment}
+          onDeleteGlobalRoadSegment={onDeleteGlobalRoadSegment}
+          canEditRoads={isAdmin}
+          isPersisted={isPersisted}
           onOpenImportModal={onOpenImportModal}
           onToggleLayerVisibility={onToggleLayerVisibility}
           onChangeLayerOpacity={onChangeLayerOpacity}

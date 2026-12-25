@@ -10,6 +10,7 @@ import {
   deleteHouseTypeApi,
   deleteLotApi,
   deleteProjectApi,
+  deleteGlobalRoadSegmentApi,
   fetchAllUsersApi,
   fetchBookingsApi,
   fetchCatalogBundle,
@@ -25,6 +26,7 @@ import {
   signOutSession,
   updateBookingStatusApi,
   updateCustomLayerMetaApi,
+  updateGlobalRoadSegmentApi,
   updateUserRoleApi,
   verifyTransactionApi,
 } from './lib/api';
@@ -60,6 +62,7 @@ import { GeoImportModal, type SaveLayerPayload } from './components/GeoImportMod
 function AppShell() {
   const [view, setView] = useState<AppView>('map');
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [mobileHeaderVisible, setMobileHeaderVisible] = useState(false);
 
   // Auth state (token kept strictly in JS memory via src/lib/api.ts)
   const [userProfile, setUserProfile] = useState<UserProfile | null>(null);
@@ -639,7 +642,7 @@ function AppShell() {
         ? `Jalan "${params.name.trim()}" ditambahkan ke layer global (mode pratinjau).`
         : 'Ruas jalan baru ditambahkan ke layer global (mode pratinjau).',
     );
-    return (
+      return (
       resultingLayer ?? {
         id: globalId,
         projectId: params.projectId,
@@ -657,6 +660,87 @@ function AppShell() {
         features: [newFeature],
       }
     );
+  };
+
+  const handleUpdateGlobalRoadSegment = async (params: {
+    extId: string;
+    name: string;
+    kind: string;
+    coords: { lng: number; lat: number }[];
+  }) => {
+    const globalId = 'custom-roads-global';
+    if (isPersisted && userProfile) {
+      const res = await updateGlobalRoadSegmentApi(params);
+      if (res.layer) {
+        setCustomLayers((prev) =>
+          prev.map((l) => (l.id === globalId ? { ...l, ...res.layer! } : l)),
+        );
+      }
+      setTileRevision((r) => r + 1);
+      showToast(
+        'success',
+        params.name.trim()
+          ? `Perubahan jalan "${params.name.trim()}" disimpan.`
+          : 'Perubahan ruas jalan global disimpan.',
+      );
+      return res.segment;
+    }
+
+    setCustomLayers((prev) =>
+      prev.map((l) => {
+        if (l.id !== globalId) return l;
+        const nextFeatures = (l.features ?? []).map((f) =>
+          f.id === params.extId
+            ? {
+                ...f,
+                name: params.name.trim() || undefined,
+                kind: params.kind || 'residential',
+                coords: params.coords,
+              }
+            : f,
+        );
+        return { ...l, features: nextFeatures, featureCount: nextFeatures.length };
+      }),
+    );
+    setTileRevision((r) => r + 1);
+    showToast(
+      'success',
+      params.name.trim()
+        ? `Perubahan jalan "${params.name.trim()}" disimpan (mode pratinjau).`
+        : 'Perubahan ruas jalan global disimpan (mode pratinjau).',
+    );
+    return {
+      extId: params.extId,
+      name: params.name.trim(),
+      kind: params.kind || 'residential',
+      coords: params.coords,
+      lengthMeters: 0,
+    };
+  };
+
+  const handleDeleteGlobalRoadSegment = async (extId: string) => {
+    const globalId = 'custom-roads-global';
+    if (isPersisted && userProfile) {
+      const res = await deleteGlobalRoadSegmentApi(extId);
+      if (res.layer) {
+        setCustomLayers((prev) =>
+          prev.map((l) => (l.id === globalId ? { ...l, ...res.layer! } : l)),
+        );
+      }
+      setTileRevision((r) => r + 1);
+      showToast('success', 'Ruas jalan global berhasil dihapus.');
+      return;
+    }
+
+    setCustomLayers((prev) =>
+      prev.map((l) => {
+        if (l.id !== globalId) return l;
+        const nextFeatures = (l.features ?? []).filter((f) => f.id !== extId);
+        return { ...l, features: nextFeatures, featureCount: nextFeatures.length };
+      }),
+    );
+    setTileRevision((r) => r + 1);
+    showToast('success', 'Ruas jalan global dihapus (mode pratinjau).');
   };
 
   const handleRecordPayment = async (params: {
@@ -747,11 +831,23 @@ function AppShell() {
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F7F8F6] text-[#0F172A]">
-      {/* Strict 3-Zone Top Bar */}
-      <header className="no-print sticky top-0 z-40 h-16 bg-white border-b border-[#E2E6E1] px-4 lg:px-8 flex items-center justify-between gap-8">
+      {/* Strict 3-Zone Top Bar (auto-hidden on mobile map view) */}
+      <header
+        className={`no-print z-40 h-16 bg-white border-b border-[#E2E6E1] px-4 lg:px-8 flex items-center justify-between gap-8 transition-transform duration-200 ease-out motion-reduce:transition-none md:sticky md:top-0 md:translate-y-0 ${
+          view === 'map'
+            ? mobileHeaderVisible
+              ? 'fixed inset-x-0 top-0 translate-y-0 md:sticky'
+              : 'fixed inset-x-0 top-0 -translate-y-full pointer-events-none md:pointer-events-auto md:translate-y-0 md:sticky'
+            : 'sticky top-0 translate-y-0'
+        }`}
+      >
         <button
           type="button"
-          onClick={() => setView('map')}
+          onClick={() => {
+            setView('map');
+            setMobileHeaderVisible(false);
+            setMobileMenuOpen(false);
+          }}
           className="text-lg font-bold tracking-tight text-[#0F172A] whitespace-nowrap shrink-0 cursor-pointer"
           style={{ fontFamily: 'var(--font-display)' }}
         >
@@ -800,7 +896,7 @@ function AppShell() {
           <button
             type="button"
             onClick={() => setMobileMenuOpen((v) => !v)}
-            className="md:hidden p-2 text-[#475569] hover:text-[#0F172A]"
+            className="md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center text-[#475569] hover:text-[#0F172A]"
             aria-label="Menu navigasi"
           >
             {mobileMenuOpen ? <X className="w-5 h-5" /> : <Menu className="w-5 h-5" />}
@@ -808,8 +904,12 @@ function AppShell() {
         </div>
       </header>
 
-      {mobileMenuOpen && (
-        <div className="no-print md:hidden bg-white border-b border-[#E2E6E1] px-4 py-3 flex flex-wrap gap-2">
+      {mobileMenuOpen && (view !== 'map' || mobileHeaderVisible) && (
+        <div
+          className={`no-print md:hidden bg-white border-b border-[#E2E6E1] px-4 py-3 flex flex-wrap gap-2 ${
+            view === 'map' ? 'fixed inset-x-0 top-16 z-40 shadow-md' : ''
+          }`}
+        >
           {navItems.map((item) => (
             <button
               key={item.id}
@@ -817,8 +917,11 @@ function AppShell() {
               onClick={() => {
                 setView(item.id);
                 setMobileMenuOpen(false);
+                if (item.id === 'map') {
+                  setMobileHeaderVisible(false);
+                }
               }}
-              className={`px-3 py-1.5 text-xs font-medium rounded-lg ${
+              className={`px-3 py-2 text-xs font-medium rounded-lg ${
                 view === item.id ? 'bg-[#EAF1ED] text-[#244235]' : 'text-[#475569] hover:bg-[#F7F8F6]'
               }`}
             >
@@ -858,6 +961,14 @@ function AppShell() {
               setBookingLot(lot);
             }}
             onToggleLayerVisibility={handleToggleLayerVisibility}
+            mobileHeaderVisible={mobileHeaderVisible}
+            onToggleMobileHeader={() => {
+              setMobileHeaderVisible((prev) => {
+                const next = !prev;
+                if (!next) setMobileMenuOpen(false);
+                return next;
+              });
+            }}
           />
         ) : view === 'brochure' ? (
           <BrochureView
@@ -926,6 +1037,8 @@ function AppShell() {
             onSaveHouseType={handleSaveHouseType}
             onDeleteHouseType={handleDeleteHouseType}
             onAddGlobalRoadSegment={handleAddGlobalRoadSegment}
+            onUpdateGlobalRoadSegment={handleUpdateGlobalRoadSegment}
+            onDeleteGlobalRoadSegment={handleDeleteGlobalRoadSegment}
             onRecordPayment={handleRecordPayment}
             onVerifyTransaction={handleVerifyTransaction}
             onCreateUser={handleCreateUser}

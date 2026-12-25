@@ -9,10 +9,13 @@ import {
   EyeOff,
   Layers,
   LocateFixed,
+  Map as MapIcon,
   MapPin,
+  Menu,
   PanelLeftClose,
   PanelLeftOpen,
   Search,
+  Tag,
   X,
 } from 'lucide-react';
 import type {
@@ -61,6 +64,8 @@ interface LotMapViewProps {
   onToggleLayerVisibility: (layerId: string, visible: boolean) => void;
   mvtEnabled?: boolean;
   tileRevision?: number;
+  mobileHeaderVisible?: boolean;
+  onToggleMobileHeader?: () => void;
 }
 
 interface LocationState {
@@ -85,6 +90,8 @@ export function LotMapView({
   onToggleLayerVisibility,
   mvtEnabled = false,
   tileRevision = 0,
+  mobileHeaderVisible = false,
+  onToggleMobileHeader,
 }: LotMapViewProps) {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -582,7 +589,7 @@ export function LotMapView({
   };
 
   return (
-    <section className="relative h-[calc(100vh-64px)] min-h-[580px] w-full overflow-hidden bg-[#F2EFE9]">
+    <section className="relative h-[100dvh] md:h-[calc(100vh-64px)] min-h-[540px] w-full overflow-hidden bg-[#F2EFE9]">
       {/* Full-Viewport Map Canvas */}
       <div ref={mapContainerRef} className="w-full h-full" />
 
@@ -610,7 +617,11 @@ export function LotMapView({
 
       {/* Collapsible Floating Left Lot List Panel */}
       {isListOpen ? (
-        <aside className="absolute top-4 left-4 bottom-14 z-20 w-[308px] max-w-[calc(100vw-32px)] bg-white/96 backdrop-blur border border-[#E2E6E1] rounded-xl shadow-lg flex flex-col overflow-hidden">
+        <aside
+          className={`absolute left-3 md:left-4 bottom-14 z-20 w-[308px] max-w-[calc(100vw-80px)] md:max-w-[calc(100vw-32px)] bg-white/96 backdrop-blur border border-[#E2E6E1] rounded-xl shadow-lg flex flex-col overflow-hidden transition-transform duration-200 motion-reduce:transition-none ${
+            mobileHeaderVisible ? 'top-[76px] md:top-4' : 'top-3 md:top-4'
+          }`}
+        >
           <div className="px-4 py-3 border-b border-[#E2E6E1] flex items-center justify-between gap-2">
             <div className="flex items-center gap-2 min-w-0">
               <MapPin className="w-4 h-4 text-[#3D6B57] shrink-0" />
@@ -783,19 +794,60 @@ export function LotMapView({
           </div>
         </aside>
       ) : (
-        <button
-          type="button"
-          onClick={() => setIsListOpen(true)}
-          className="absolute top-4 left-4 z-20 px-3.5 py-2.5 bg-white/96 backdrop-blur border border-[#E2E6E1] rounded-xl shadow-md text-xs font-semibold text-[#0F172A] hover:border-[#3D6B57] inline-flex items-center gap-2 transition-colors"
+        <div
+          className={`absolute left-3 md:left-4 z-20 flex items-center gap-2 transition-all duration-200 motion-reduce:transition-none ${
+            mobileHeaderVisible ? 'top-[76px] md:top-4' : 'top-3 md:top-4'
+          }`}
         >
-          <PanelLeftOpen className="w-4 h-4 text-[#3D6B57]" />
-          Daftar Kavling ({filteredLots.length})
-        </button>
+          {onToggleMobileHeader && (
+            <button
+              type="button"
+              onClick={onToggleMobileHeader}
+              aria-label={mobileHeaderVisible ? 'Sembunyikan navigasi atas' : 'Tampilkan navigasi atas'}
+              title={mobileHeaderVisible ? 'Sembunyikan header' : 'Menu & navigasi'}
+              className={`md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border shadow-md backdrop-blur transition-colors ${
+                mobileHeaderVisible
+                  ? 'bg-[#EAF1ED] border-[#3D6B57] text-[#244235]'
+                  : 'bg-white/96 border-[#E2E6E1] text-[#0F172A] hover:border-[#3D6B57]'
+              }`}
+            >
+              {mobileHeaderVisible ? <X className="w-4 h-4" /> : <Menu className="w-4 h-4" />}
+            </button>
+          )}
+          <button
+            type="button"
+            onClick={() => setIsListOpen(true)}
+            className="min-h-[44px] md:min-h-0 px-3.5 py-2.5 bg-white/96 backdrop-blur border border-[#E2E6E1] rounded-xl shadow-md text-xs font-semibold text-[#0F172A] hover:border-[#3D6B57] inline-flex items-center gap-2 whitespace-nowrap transition-colors"
+          >
+            <PanelLeftOpen className="w-4 h-4 text-[#3D6B57] shrink-0" />
+            Daftar Kavling ({filteredLots.length})
+          </button>
+        </div>
       )}
 
-      {/* Top-Right Compact View Controls (No Admin tools here) */}
-      <div className="absolute top-4 right-4 z-20 flex flex-wrap items-center justify-end gap-2">
-        <div className="flex items-center gap-1 p-1 bg-white/95 backdrop-blur border border-[#E2E6E1] rounded-lg shadow-xs">
+      {/* Top-Right View Controls: Vertical Icon-Only Rail on Mobile, Horizontal Labeled Bar on Desktop */}
+      <div
+        className={`absolute right-3 md:right-4 z-20 flex flex-col md:flex-row md:flex-wrap items-end md:items-center justify-end gap-2 transition-all duration-200 motion-reduce:transition-none ${
+          mobileHeaderVisible ? 'top-[76px] md:top-4' : 'top-3 md:top-4'
+        }`}
+      >
+        {/* Mobile: single icon toggle for Basemap */}
+        <button
+          type="button"
+          onClick={() => setBasemapMode((m) => (m === 'osm_bright' ? 'minimal' : 'osm_bright'))}
+          title={basemapMode === 'osm_bright' ? 'Peta: OSM Bright (ketuk ganti ke Siteplan)' : 'Peta: Siteplan (ketuk ganti ke OSM Bright)'}
+          aria-label="Ganti gaya peta dasar"
+          className={`md:hidden min-h-[44px] min-w-[44px] flex items-center justify-center rounded-xl border shadow-md backdrop-blur transition-colors ${
+            basemapMode === 'minimal'
+              ? 'bg-[#EAF1ED]/95 border-[#3D6B57] text-[#244235]'
+              : 'bg-white/95 border-[#E2E6E1] text-[#0F172A] hover:border-[#3D6B57]'
+          }`}
+        >
+          <MapIcon className="w-4 h-4" />
+        </button>
+
+        {/* Desktop: segmented basemap toggle */}
+        <div className="hidden md:flex items-center gap-1 p-1 bg-white/95 backdrop-blur border border-[#E2E6E1] rounded-lg shadow-xs">
           {(
             [
               { id: 'osm_bright', label: 'OSM Bright' },
@@ -820,38 +872,48 @@ export function LotMapView({
         <button
           type="button"
           onClick={() => setShowLabels((v) => !v)}
-          className={`px-2.5 py-1.5 bg-white/95 border rounded-lg text-xs font-medium shadow-xs transition-colors ${
+          title={showLabels ? 'Sembunyikan label kavling' : 'Tampilkan label kavling'}
+          aria-label={showLabels ? 'Sembunyikan label kavling' : 'Tampilkan label kavling'}
+          className={`min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 flex items-center justify-center md:px-2.5 md:py-1.5 bg-white/95 backdrop-blur border rounded-xl md:rounded-lg text-xs font-medium shadow-md md:shadow-xs transition-colors ${
             showLabels
               ? 'border-[#3D6B57] text-[#244235] bg-[#EAF1ED]/95'
               : 'border-[#E2E6E1] text-[#475569] hover:text-[#0F172A]'
           }`}
         >
-          Label
+          <Tag className="w-4 h-4 md:hidden" />
+          <span className="hidden md:inline">Label</span>
         </button>
 
         <button
           type="button"
           onClick={() => {
             if (activeProject) {
-              flyToLocation(activeProject.centerLng, activeProject.centerLat, activeProject.defaultZoom);
+              const defCluster = projectClusters.find((c) => c.isDefault);
+              if (defCluster) {
+                flyToLocation(defCluster.centerLng, defCluster.centerLat, defCluster.defaultZoom);
+              } else {
+                flyToLocation(activeProject.centerLng, activeProject.centerLat, activeProject.defaultZoom);
+              }
             }
           }}
-          className="px-2.5 py-1.5 bg-white/95 border border-[#E2E6E1] hover:border-[#3D6B57] rounded-lg text-xs font-medium text-[#0F172A] shadow-xs inline-flex items-center gap-1.5 whitespace-nowrap"
+          className="min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 flex items-center justify-center md:px-2.5 md:py-1.5 bg-white/95 backdrop-blur border border-[#E2E6E1] hover:border-[#3D6B57] rounded-xl md:rounded-lg text-xs font-medium text-[#0F172A] shadow-md md:shadow-xs md:inline-flex md:gap-1.5 whitespace-nowrap"
           title="Pusatkan ke area proyek"
+          aria-label="Pusatkan ke area proyek"
         >
-          <Crosshair className="w-3.5 h-3.5 text-[#3D6B57]" />
-          Proyek
+          <Crosshair className="w-4 h-4 md:w-3.5 md:h-3.5 text-[#3D6B57]" />
+          <span className="hidden md:inline">Proyek</span>
         </button>
 
         <button
           type="button"
           onClick={() => requestVisitorLocation(true)}
           disabled={locating}
-          className="px-2.5 py-1.5 bg-white/95 border border-[#E2E6E1] hover:border-[#3D6B57] rounded-lg text-xs font-medium text-[#0F172A] shadow-xs inline-flex items-center gap-1.5 whitespace-nowrap disabled:opacity-60"
+          className="min-h-[44px] min-w-[44px] md:min-h-0 md:min-w-0 flex items-center justify-center md:px-2.5 md:py-1.5 bg-white/95 backdrop-blur border border-[#E2E6E1] hover:border-[#3D6B57] rounded-xl md:rounded-lg text-xs font-medium text-[#0F172A] shadow-md md:shadow-xs md:inline-flex md:gap-1.5 whitespace-nowrap disabled:opacity-60"
           title="Gunakan lokasi saya (fallback: Padang -0.902037, 100.401205)"
+          aria-label="Lokasi saya"
         >
-          <LocateFixed className="w-3.5 h-3.5 text-[#3D6B57]" />
-          {locating ? 'Mencari...' : 'Lokasi Saya'}
+          <LocateFixed className={`w-4 h-4 md:w-3.5 md:h-3.5 text-[#3D6B57] ${locating ? 'animate-pulse' : ''}`} />
+          <span className="hidden md:inline">{locating ? 'Mencari...' : 'Lokasi Saya'}</span>
         </button>
       </div>
 

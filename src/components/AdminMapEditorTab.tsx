@@ -13,6 +13,7 @@ import {
   Move,
   Pencil,
   PenTool,
+  Plus,
   RefreshCw,
   RotateCcw,
   RotateCw,
@@ -25,6 +26,7 @@ import {
 import type {
   Cluster,
   CustomLayer,
+  EditableRoadSegment,
   HouseType,
   LngLatPoint,
   Lot,
@@ -32,6 +34,7 @@ import type {
   LotStatus,
   Project,
 } from '../types/domain';
+import { fetchGlobalRoadSegmentsApi } from '../lib/api';
 import {
   distanceMeters,
   ensureClosedRing,
@@ -161,6 +164,15 @@ interface AdminMapEditorTabProps {
     kind: string;
     coords: { lng: number; lat: number }[];
   }) => Promise<CustomLayer>;
+  onUpdateGlobalRoadSegment?: (params: {
+    extId: string;
+    name: string;
+    kind: string;
+    coords: { lng: number; lat: number }[];
+  }) => Promise<EditableRoadSegment>;
+  onDeleteGlobalRoadSegment?: (extId: string) => Promise<void>;
+  canEditRoads?: boolean;
+  isPersisted?: boolean;
   onOpenImportModal: () => void;
   onToggleLayerVisibility: (layerId: string, visible: boolean) => void;
   onChangeLayerOpacity: (layerId: string, fillOpacity: number) => void;
@@ -186,6 +198,10 @@ export function AdminMapEditorTab({
   onSaveCluster,
   onSaveHouseType,
   onAddGlobalRoadSegment,
+  onUpdateGlobalRoadSegment,
+  onDeleteGlobalRoadSegment,
+  canEditRoads = true,
+  isPersisted = false,
   onOpenImportModal,
   onToggleLayerVisibility,
   onChangeLayerOpacity,
@@ -204,6 +220,7 @@ export function AdminMapEditorTab({
   const editMarkersRef = useRef<maplibregl.Marker[]>([]);
   const drawMarkersRef = useRef<maplibregl.Marker[]>([]);
   const roadMarkersRef = useRef<maplibregl.Marker[]>([]);
+  const editRoadMarkersRef = useRef<maplibregl.Marker[]>([]);
   const snapMarkerRef = useRef<maplibregl.Marker | null>(null);
   const liveAreaRef = useRef<HTMLSpanElement | null>(null);
 
@@ -287,6 +304,26 @@ export function AdminMapEditorTab({
   const [savingRoad, setSavingRoad] = useState(false);
   const [roadError, setRoadError] = useState('');
 
+  // Global road editing state (admin-only editable segments in custom-roads-global)
+  const [globalRoadSegments, setGlobalRoadSegments] = useState<EditableRoadSegment[]>([]);
+  const [roadListSearch, setRoadListSearch] = useState('');
+  const [showGlobalRoadsList, setShowGlobalRoadsList] = useState(true);
+  const [editingRoadId, setEditingRoadId] = useState<string | null>(null);
+  const editingRoadIdRef = useRef<string | null>(null);
+  editingRoadIdRef.current = editingRoadId;
+  const [editRoadPoints, setEditRoadPoints] = useState<LngLatPoint[]>([]);
+  const editRoadPointsRef = useRef<LngLatPoint[]>([]);
+  editRoadPointsRef.current = editRoadPoints;
+  const [editRoadName, setEditRoadName] = useState('');
+  const [editRoadKind, setEditRoadKind] = useState('residential');
+  const [editRoadSnapEnabled, setEditRoadSnapEnabled] = useState(true);
+  const editRoadSnapRef = useRef(true);
+  editRoadSnapRef.current = editRoadSnapEnabled;
+  const [savingEditRoad, setSavingEditRoad] = useState(false);
+  const [deletingEditRoad, setDeletingEditRoad] = useState(false);
+  const [confirmDeleteRoadId, setConfirmDeleteRoadId] = useState<string | null>(null);
+  const [editRoadError, setEditRoadError] = useState('');
+
   const activeProject = useMemo(
     () => projects.find((p) => p.id === activeProjectId) ?? projects[0],
     [projects, activeProjectId],
@@ -331,6 +368,19 @@ export function AdminMapEditorTab({
   const draftAreaSqm = useMemo(() => polygonAreaSqm(draftPoints), [draftPoints]);
   const drawAreaSqm = useMemo(() => polygonAreaSqm(drawPoints), [drawPoints]);
   const roadLengthMeters = useMemo(() => polylineLengthMeters(roadPoints), [roadPoints]);
+  const editRoadLengthMeters = useMemo(() => polylineLengthMeters(editRoadPoints), [editRoadPoints]);
+  const editingRoad = useMemo(
+    () => (editingRoadId ? globalRoadSegments.find((s) => s.extId === editingRoadId) ?? null : null),
+    [globalRoadSegments, editingRoadId],
+  );
+  const filteredGlobalRoads = useMemo(() => {
+    const q = roadListSearch.trim().toLowerCase();
+    if (!q) return globalRoadSegments;
+    return globalRoadSegments.filter((seg) => {
+      const kindLabel = ROAD_CLASS_OPTIONS.find((o) => o.value === seg.kind)?.label ?? seg.kind;
+      return seg.name.toLowerCase().includes(q) || kindLabel.toLowerCase().includes(q) || seg.extId.toLowerCase().includes(q);
+    });
+  }, [globalRoadSegments, roadListSearch]);
 
   const drawModeRef = useRef(drawMode);
   drawModeRef.current = drawMode;
@@ -338,6 +388,97 @@ export function AdminMapEditorTab({
   roadModeRef.current = roadMode;
   const editingLotIdRef = useRef(editingLotId);
   editingLotIdRef.current = editingLotId;
+  const canEditRoadsRef = useRef(canEditRoads);
+  canEditRoadsRef.current = canEditRoads;
+
+  // Load editable global road segments (from PostGIS API or preview customLayers)
+  useEffect(() => {
+    let active = true;
+    if (isPersisted && canEditRoads) {
+      fetchGlobalRoadSegmentsApi()
+        .then((segs) => {
+          if (active) setGlobalRoadSegments(segs);
+        })
+        .catch(() => {
+          // keep previous list if transient network error
+        });
+      return () => {
+        active = false;
+      };
+    }
+    const globalLayer = customLayers.find((ly) => ly.id === 'custom-roads-global');
+    const localSegments: EditableRoadSegment[] = (globalLayer?.features ?? [])
+      .filter((f) => f.geometryType === 'LineString' && Array.isArray(f.coords) && f.coords.length >= 2)
+      .map((f) => ({
+        extId: f.id,
+        name: f.name ?? '',
+        kind: f.kind ?? 'residential',
+        coords: f.coords,
+        lengthMeters: Math.round(polylineLengthMeters(f.coords) * 10) / 10,
+      }));
+    setGlobalRoadSegments(localSegments);
+    return () => {
+      active = false;
+    };
+  }, [isPersisted, canEditRoads, customLayers, tileRevision]);
+
+  const updateEditRoadSource = useCallback((points: LngLatPoint[]) => {
+    const map = mapRef.current;
+    if (!map || !styleLoadedRef.current) return;
+    try {
+      const src = map.getSource('edit-road-draft-src') as maplibregl.GeoJSONSource | undefined;
+      if (src) src.setData(buildRoadDraftGeoJson(points));
+    } catch {
+      // ignore during teardown
+    }
+  }, []);
+
+  const startEditingRoad = useCallback(
+    (seg: EditableRoadSegment, fly = true) => {
+      if (!canEditRoads) return;
+      setDrawMode(false);
+      setDrawPoints([]);
+      setRoadMode(false);
+      setRoadPoints([]);
+      setActiveSnap(null);
+      setEditingLotId(null);
+      setDraftPoints([]);
+      setSelectedLotId(null);
+      setConfirmDeleteRoadId(null);
+      setEditRoadError('');
+      setEditingRoadId(seg.extId);
+      setEditRoadName(seg.name);
+      setEditRoadKind(seg.kind || 'residential');
+      setEditRoadPoints(clonePoints(seg.coords));
+      if (fly && mapRef.current && seg.coords.length >= 2) {
+        let minLng = Infinity;
+        let maxLng = -Infinity;
+        let minLat = Infinity;
+        let maxLat = -Infinity;
+        for (const p of seg.coords) {
+          if (p.lng < minLng) minLng = p.lng;
+          if (p.lng > maxLng) maxLng = p.lng;
+          if (p.lat < minLat) minLat = p.lat;
+          if (p.lat > maxLat) maxLat = p.lat;
+        }
+        mapRef.current.fitBounds(
+          [
+            [minLng, minLat],
+            [maxLng, maxLat],
+          ],
+          { padding: 110, maxZoom: 19, duration: 450 },
+        );
+      }
+    },
+    [canEditRoads],
+  );
+
+  const cancelEditingRoad = useCallback(() => {
+    setEditingRoadId(null);
+    setEditRoadPoints([]);
+    setConfirmDeleteRoadId(null);
+    setEditRoadError('');
+  }, []);
 
   const updateDraftSource = useCallback((points: LngLatPoint[]) => {
     const map = mapRef.current;
@@ -797,13 +938,80 @@ export function AdminMapEditorTab({
         paint: { 'line-color': '#FDE047', 'line-width': 4.5, 'line-dasharray': [2, 1.2] },
       });
 
+      // Editable global roads interactive hit overlay
+      const editableGlobalLayerVisible =
+        customLayers.find((ly) => ly.id === 'custom-roads-global')?.visible ?? true;
+      const editableRoadsGeoJson: SimpleGeoJsonCollection = {
+        type: 'FeatureCollection',
+        features: editableGlobalLayerVisible
+          ? globalRoadSegments.map((seg) => ({
+              type: 'Feature',
+              properties: {
+                extId: seg.extId,
+                name: seg.name,
+                kind: seg.kind,
+                editing: seg.extId === editingRoadId ? 1 : 0,
+              },
+              geometry: {
+                type: 'LineString',
+                coordinates: seg.coords.map((p) => [p.lng, p.lat]),
+              },
+            }))
+          : [],
+      };
+      removeIfExists('editable-roads-global-highlight');
+      removeIfExists('editable-roads-global-hit');
+      removeSourceIfExists('editable-roads-global-src');
+      map.addSource('editable-roads-global-src', {
+        type: 'geojson',
+        data: editableRoadsGeoJson,
+      });
+      map.addLayer({
+        id: 'editable-roads-global-highlight',
+        type: 'line',
+        source: 'editable-roads-global-src',
+        filter: ['==', ['get', 'editing'], 0],
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#3D6B57', 'line-width': 2.5, 'line-opacity': 0.55 },
+      });
+      map.addLayer({
+        id: 'editable-roads-global-hit',
+        type: 'line',
+        source: 'editable-roads-global-src',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#3D6B57', 'line-width': 16, 'line-opacity': 0.01 },
+      });
+
+      // Active edited road draft overlay
+      removeIfExists('edit-road-draft-line');
+      removeIfExists('edit-road-draft-casing');
+      removeSourceIfExists('edit-road-draft-src');
+      map.addSource('edit-road-draft-src', {
+        type: 'geojson',
+        data: buildRoadDraftGeoJson(editingRoadId ? editRoadPoints : []),
+      });
+      map.addLayer({
+        id: 'edit-road-draft-casing',
+        type: 'line',
+        source: 'edit-road-draft-src',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#0F172A', 'line-width': 9, 'line-opacity': 0.9 },
+      });
+      map.addLayer({
+        id: 'edit-road-draft-line',
+        type: 'line',
+        source: 'edit-road-draft-src',
+        layout: { 'line-cap': 'round', 'line-join': 'round' },
+        paint: { 'line-color': '#38BDF8', 'line-width': 4.5, 'line-dasharray': [2.2, 1.2] },
+      });
+
       listeners.click = (e: maplibregl.MapLayerMouseEvent) => {
-        if (drawModeRef.current || roadModeRef.current || editingLotIdRef.current) return;
+        if (drawModeRef.current || roadModeRef.current || editingLotIdRef.current || editingRoadIdRef.current) return;
         const id = e.features?.[0]?.properties?.id;
         if (typeof id === 'string') setSelectedLotId(id);
       };
       listeners.enter = () => {
-        if (!drawModeRef.current && !roadModeRef.current && !editingLotIdRef.current) {
+        if (!drawModeRef.current && !roadModeRef.current && !editingLotIdRef.current && !editingRoadIdRef.current) {
           map.getCanvas().style.cursor = 'pointer';
         }
       };
@@ -811,9 +1019,35 @@ export function AdminMapEditorTab({
         if (!drawModeRef.current && !roadModeRef.current) map.getCanvas().style.cursor = '';
       };
 
+      const onRoadClick = (e: maplibregl.MapLayerMouseEvent) => {
+        if (!canEditRoadsRef.current) return;
+        if (drawModeRef.current || roadModeRef.current || editingLotIdRef.current) return;
+        const extId = e.features?.[0]?.properties?.extId;
+        if (typeof extId === 'string') {
+          const found = globalRoadSegments.find((s) => s.extId === extId);
+          if (found) startEditingRoad(found, false);
+        }
+      };
+
       map.on('click', 'lots-fill', listeners.click);
       map.on('mouseenter', 'lots-fill', listeners.enter);
       map.on('mouseleave', 'lots-fill', listeners.leave);
+      map.on('click', 'editable-roads-global-hit', onRoadClick);
+      map.on('mouseenter', 'editable-roads-global-hit', listeners.enter);
+      map.on('mouseleave', 'editable-roads-global-hit', listeners.leave);
+
+      return () => {
+        try {
+          map.off('click', 'lots-fill', listeners.click);
+          map.off('mouseenter', 'lots-fill', listeners.enter);
+          map.off('mouseleave', 'lots-fill', listeners.leave);
+          map.off('click', 'editable-roads-global-hit', onRoadClick);
+          map.off('mouseenter', 'editable-roads-global-hit', listeners.enter);
+          map.off('mouseleave', 'editable-roads-global-hit', listeners.leave);
+        } catch {
+          // destroyed
+        }
+      };
     } catch (err) {
       const msg = err instanceof Error ? err.message : String(err);
       if (msg.includes('Style is not done loading')) {
@@ -826,16 +1060,8 @@ export function AdminMapEditorTab({
       console.warn('Editor map notice:', msg);
     }
 
-    return () => {
-      try {
-        map.off('click', 'lots-fill', listeners.click);
-        map.off('mouseenter', 'lots-fill', listeners.enter);
-        map.off('mouseleave', 'lots-fill', listeners.leave);
-      } catch {
-        // destroyed
-      }
-    };
-  }, [mapReady, styleRevision, activeProject, projectClusters, projectLayers, projectLots, selectedLotId, editingLotId, drawMode, drawPoints, roadMode, roadPoints, basemapMode, mvtEnabled, tileRevision]);
+    return () => undefined;
+  }, [mapReady, styleRevision, activeProject, projectClusters, projectLayers, projectLots, customLayers, selectedLotId, editingLotId, drawMode, drawPoints, roadMode, roadPoints, globalRoadSegments, editingRoadId, editRoadPoints, basemapMode, mvtEnabled, tileRevision, startEditingRoad]);
 
   useEffect(() => {
     if (!mapReady || !editingLotId) return;
@@ -1209,6 +1435,177 @@ export function AdminMapEditorTab({
       roadMarkersRef.current = [];
     };
   }, [mapReady, roadMode, roadPoints, basemapMode, updateRoadSource]);
+
+  // Interactive draggable markers for editing an existing global road segment
+  useEffect(() => {
+    const map = mapRef.current;
+    editRoadMarkersRef.current.forEach((m) => m.remove());
+    editRoadMarkersRef.current = [];
+    if (!map || !mapReady || !editingRoadId || !editRoadPoints.length) return;
+
+    const markers: maplibregl.Marker[] = [];
+    const midMarkers: maplibregl.Marker[] = [];
+    const distLabels: HTMLSpanElement[] = [];
+
+    const refreshMidpoints = (pts: LngLatPoint[]) => {
+      for (let i = 0; i < pts.length - 1; i += 1) {
+        const mp = midpoint(pts[i], pts[i + 1]);
+        midMarkers[i]?.setLngLat([mp.lng, mp.lat]);
+        if (distLabels[i]) {
+          distLabels[i].textContent = formatDistanceM(distanceMeters(pts[i], pts[i + 1]));
+        }
+      }
+    };
+
+    editRoadPoints.forEach((pt, idx) => {
+      const el = document.createElement('div');
+      el.textContent = String(idx + 1);
+      el.title = `Geser titik jalan #${idx + 1}${editRoadPoints.length > 2 ? ' (klik kanan untuk hapus)' : ''}`;
+      el.className =
+        'w-5 h-5 rounded-full bg-[#0F172A] text-[#38BDF8] text-[10px] font-mono font-bold border-2 border-white shadow-md flex items-center justify-center cursor-grab active:cursor-grabbing hover:scale-110 transition-transform';
+      el.addEventListener('click', (ev) => ev.stopPropagation());
+      el.addEventListener('contextmenu', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (editRoadPointsRef.current.length > 2) {
+          setEditRoadPoints(editRoadPointsRef.current.filter((_, i) => i !== idx));
+        }
+      });
+
+      const marker = new maplibregl.Marker({ element: el, draggable: true, anchor: 'center' })
+        .setLngLat([pt.lng, pt.lat])
+        .addTo(map);
+      marker.on('drag', () => {
+        const p = marker.getLngLat();
+        const ptScreen = map.project([p.lng, p.lat]);
+        const snap = editRoadSnapRef.current
+          ? findNearestRoadSnap(map, ptScreen, 12)
+          : null;
+        const target = snap
+          ? { lng: roundCoord(snap.lng), lat: roundCoord(snap.lat) }
+          : { lng: roundCoord(p.lng), lat: roundCoord(p.lat) };
+        if (snap) marker.setLngLat([target.lng, target.lat]);
+        const nextPts = editRoadPointsRef.current.map((item, i) => (i === idx ? target : item));
+        editRoadPointsRef.current = nextPts;
+        updateEditRoadSource(nextPts);
+        refreshMidpoints(nextPts);
+      });
+      marker.on('dragend', () => {
+        setEditRoadPoints(clonePoints(editRoadPointsRef.current));
+      });
+      markers.push(marker);
+    });
+
+    for (let i = 0; i < editRoadPoints.length - 1; i += 1) {
+      const a = editRoadPoints[i];
+      const b = editRoadPoints[i + 1];
+      const mp = midpoint(a, b);
+      const wrap = document.createElement('button');
+      wrap.type = 'button';
+      wrap.title = 'Klik untuk menyisipkan titik baru di tengah segmen';
+      wrap.className = 'flex items-center gap-1 px-1.5 py-0.5 rounded bg-[#0F172A]/90 hover:bg-[#3D6B57] text-[#38BDF8] hover:text-white font-mono text-[10px] font-semibold leading-none shadow-xs whitespace-nowrap cursor-pointer transition-colors';
+      const distEl = document.createElement('span');
+      distEl.textContent = formatDistanceM(distanceMeters(a, b));
+      distLabels.push(distEl);
+      wrap.appendChild(distEl);
+      const plusEl = document.createElement('span');
+      plusEl.textContent = '+';
+      plusEl.className = 'text-white/80 font-bold';
+      wrap.appendChild(plusEl);
+      wrap.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const curr = editRoadPointsRef.current;
+        if (curr.length <= i + 1) return;
+        const inserted = midpoint(curr[i], curr[i + 1]);
+        const next = [...curr.slice(0, i + 1), inserted, ...curr.slice(i + 1)];
+        setEditRoadPoints(next);
+      });
+
+      const marker = new maplibregl.Marker({ element: wrap, anchor: 'center' })
+        .setLngLat([mp.lng, mp.lat])
+        .addTo(map);
+      midMarkers.push(marker);
+      markers.push(marker);
+    }
+
+    editRoadMarkersRef.current = markers;
+    return () => {
+      markers.forEach((m) => m.remove());
+      editRoadMarkersRef.current = [];
+    };
+  }, [mapReady, editingRoadId, editRoadPoints, basemapMode, updateEditRoadSource]);
+
+  const handleSaveEditedRoad = async () => {
+    if (!editingRoadId || !onUpdateGlobalRoadSegment || editRoadPoints.length < 2) return;
+    setSavingEditRoad(true);
+    setEditRoadError('');
+    try {
+      const updated = await onUpdateGlobalRoadSegment({
+        extId: editingRoadId,
+        name: editRoadName.trim(),
+        kind: editRoadKind,
+        coords: clonePoints(editRoadPoints),
+      });
+      setGlobalRoadSegments((prev) =>
+        prev.map((s) =>
+          s.extId === editingRoadId
+            ? {
+                ...s,
+                name: updated.name,
+                kind: updated.kind,
+                coords: updated.coords,
+                lengthMeters: updated.lengthMeters || Math.round(polylineLengthMeters(updated.coords) * 10) / 10,
+              }
+            : s,
+        ),
+      );
+      setEditingRoadId(null);
+      setEditRoadPoints([]);
+      setConfirmDeleteRoadId(null);
+    } catch (err) {
+      setEditRoadError(err instanceof Error ? err.message : 'Gagal menyimpan perubahan jalan.');
+    } finally {
+      setSavingEditRoad(false);
+    }
+  };
+
+  const handleConfirmDeleteRoad = async (extId: string) => {
+    if (!onDeleteGlobalRoadSegment) return;
+    setDeletingEditRoad(true);
+    setEditRoadError('');
+    try {
+      await onDeleteGlobalRoadSegment(extId);
+      setGlobalRoadSegments((prev) => prev.filter((s) => s.extId !== extId));
+      setConfirmDeleteRoadId(null);
+      if (editingRoadId === extId) {
+        setEditingRoadId(null);
+        setEditRoadPoints([]);
+      }
+    } catch (err) {
+      setEditRoadError(err instanceof Error ? err.message : 'Gagal menghapus ruas jalan.');
+    } finally {
+      setDeletingEditRoad(false);
+    }
+  };
+
+  const handleAddVertexToEditingRoad = () => {
+    if (editRoadPoints.length < 2) return;
+    let longestIdx = 0;
+    let longestDist = -1;
+    for (let i = 0; i < editRoadPoints.length - 1; i += 1) {
+      const d = distanceMeters(editRoadPoints[i], editRoadPoints[i + 1]);
+      if (d > longestDist) {
+        longestDist = d;
+        longestIdx = i;
+      }
+    }
+    const inserted = midpoint(editRoadPoints[longestIdx], editRoadPoints[longestIdx + 1]);
+    setEditRoadPoints([
+      ...editRoadPoints.slice(0, longestIdx + 1),
+      inserted,
+      ...editRoadPoints.slice(longestIdx + 1),
+    ]);
+  };
 
   const handleSaveGeometry = async () => {
     if (!editingLot || draftPoints.length < 3) return;
@@ -1616,6 +2013,7 @@ export function AdminMapEditorTab({
                 setRoadMode(false);
                 setRoadPoints([]);
                 setActiveSnap(null);
+                cancelEditingRoad();
                 setDrawMode(true);
                 setDrawPoints([]);
               }
@@ -1644,6 +2042,7 @@ export function AdminMapEditorTab({
                   setSelectedLotId(null);
                   setDrawMode(false);
                   setDrawPoints([]);
+                  cancelEditingRoad();
                   setRoadMode(true);
                   setRoadPoints([]);
                 }
@@ -1695,33 +2094,37 @@ export function AdminMapEditorTab({
                   />
                   Update luas otomatis
                 </label>
-                <div className="flex items-center gap-1 border-l border-[#E2E6E1] pl-2.5" title="Putar poligon kavling">
+                <div className="flex items-center gap-1 border-l border-[#E2E6E1] pl-2.5" title="Putar poligon kavling (presisi ±1°)">
                   <button
                     type="button"
                     onClick={() => handleRotateEditingLot(-15)}
                     className="px-1.5 py-1 border border-[#E2E6E1] rounded-md text-[#475569] hover:border-[#3D6B57] hover:text-[#0F172A] font-mono text-[11px] inline-flex items-center gap-0.5"
+                    title="Putar kiri 15°"
                   >
                     <RotateCcw className="w-3 h-3" />
                     15°
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleRotateEditingLot(-5)}
+                    onClick={() => handleRotateEditingLot(-1)}
                     className="px-1.5 py-1 border border-[#E2E6E1] rounded-md text-[#475569] hover:border-[#3D6B57] hover:text-[#0F172A] font-mono text-[11px]"
+                    title="Putar kiri 1°"
                   >
-                    -5°
+                    -1°
                   </button>
                   <button
                     type="button"
-                    onClick={() => handleRotateEditingLot(5)}
+                    onClick={() => handleRotateEditingLot(1)}
                     className="px-1.5 py-1 border border-[#E2E6E1] rounded-md text-[#475569] hover:border-[#3D6B57] hover:text-[#0F172A] font-mono text-[11px]"
+                    title="Putar kanan 1°"
                   >
-                    +5°
+                    +1°
                   </button>
                   <button
                     type="button"
                     onClick={() => handleRotateEditingLot(15)}
                     className="px-1.5 py-1 border border-[#E2E6E1] rounded-md text-[#475569] hover:border-[#3D6B57] hover:text-[#0F172A] font-mono text-[11px] inline-flex items-center gap-0.5"
+                    title="Putar kanan 15°"
                   >
                     15°
                     <RotateCw className="w-3 h-3" />
@@ -1873,7 +2276,153 @@ export function AdminMapEditorTab({
           )}
 
           {/* Selected Lot Quick Edit Footer Inside Map */}
-          {selectedLot && !editingLotId && !drawMode && !roadMode && (
+          {/* Active Global Road Editor Floating Bar */}
+          {editingRoad && !drawMode && !roadMode && !editingLot && (
+            <div className="absolute top-3 left-1/2 -translate-x-1/2 z-20 bg-white border border-[#3D6B57] rounded-xl shadow-lg px-4 py-3 max-w-[96%] w-[560px] space-y-2.5">
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <div className="flex items-center gap-2 font-semibold text-[#0F172A] min-w-0">
+                  <Route className="w-4 h-4 text-[#3D6B57] shrink-0" />
+                  <span className="truncate">Edit Jalan Global</span>
+                  <span className="text-[#CBD5CB]">·</span>
+                  <span className="font-mono tabular-nums text-[#3D6B57] shrink-0">
+                    {editRoadPoints.length} titik · {formatDistanceM(editRoadLengthMeters)}
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={cancelEditingRoad}
+                  className="p-1 text-[#64748B] hover:text-[#0F172A] shrink-0"
+                  aria-label="Tutup editor jalan"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-5 gap-2 text-xs">
+                <input
+                  type="text"
+                  value={editRoadName}
+                  onChange={(e) => setEditRoadName(e.target.value)}
+                  maxLength={100}
+                  placeholder="Nama jalan (opsional)"
+                  className="sm:col-span-3 px-2.5 py-1.5 border border-[#E2E6E1] rounded-lg focus:outline-none focus:border-[#3D6B57]"
+                />
+                <select
+                  value={editRoadKind}
+                  onChange={(e) => setEditRoadKind(e.target.value)}
+                  aria-label="Jenis jalan"
+                  className="sm:col-span-2 px-2.5 py-1.5 border border-[#E2E6E1] rounded-lg bg-white focus:outline-none focus:border-[#3D6B57]"
+                >
+                  {ROAD_CLASS_OPTIONS.map((opt) => (
+                    <option key={opt.value} value={opt.value}>
+                      {opt.label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+
+              {editRoadError && (
+                <p className="text-[11px] text-red-700 bg-red-50 border border-red-200 rounded-md px-2.5 py-1">
+                  {editRoadError}
+                </p>
+              )}
+
+              {confirmDeleteRoadId === editingRoad.extId ? (
+                <div className="flex items-center justify-between gap-2 px-3 py-2 bg-red-50 border border-red-200 rounded-lg text-xs">
+                  <span className="text-red-800 font-medium">
+                    Hapus ruas jalan {editingRoad.name ? `"${editingRoad.name}"` : 'ini'} secara permanen?
+                  </span>
+                  <div className="flex items-center gap-1.5 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => setConfirmDeleteRoadId(null)}
+                      className="px-2.5 py-1 bg-white border border-[#E2E6E1] rounded-md text-[#475569] hover:text-[#0F172A]"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="button"
+                      disabled={deletingEditRoad}
+                      onClick={() => void handleConfirmDeleteRoad(editingRoad.extId)}
+                      className="px-2.5 py-1 bg-red-700 hover:bg-red-800 text-white rounded-md font-medium disabled:opacity-60"
+                    >
+                      {deletingEditRoad ? 'Menghapus...' : 'Hapus'}
+                    </button>
+                  </div>
+                </div>
+              ) : (
+                <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                  <div className="flex flex-wrap items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={() => setEditRoadSnapEnabled((v) => !v)}
+                      className={`px-2 py-1 border rounded-md inline-flex items-center gap-1 ${
+                        editRoadSnapEnabled
+                          ? 'bg-[#EAF1ED] border-[#3D6B57] text-[#244235]'
+                          : 'border-[#E2E6E1] text-[#64748B]'
+                      }`}
+                      title="Snap otomatis saat menggeser titik jalan"
+                    >
+                      <Magnet className="w-3 h-3" />
+                      Snap
+                    </button>
+                    <button
+                      type="button"
+                      onClick={handleAddVertexToEditingRoad}
+                      className="px-2 py-1 border border-[#E2E6E1] rounded-md text-[#475569] hover:border-[#3D6B57] hover:text-[#0F172A] inline-flex items-center gap-1"
+                    >
+                      <Plus className="w-3 h-3" />
+                      Tambah Titik
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setEditRoadPoints(clonePoints(editingRoad.coords));
+                        setEditRoadName(editingRoad.name);
+                        setEditRoadKind(editingRoad.kind || 'residential');
+                      }}
+                      className="px-2 py-1 border border-[#E2E6E1] rounded-md text-[#475569] hover:text-[#0F172A]"
+                    >
+                      Reset
+                    </button>
+                    {onDeleteGlobalRoadSegment && (
+                      <button
+                        type="button"
+                        onClick={() => setConfirmDeleteRoadId(editingRoad.extId)}
+                        className="px-2 py-1 border border-red-200 rounded-md text-red-700 hover:bg-red-50 inline-flex items-center gap-1"
+                      >
+                        <Trash2 className="w-3 h-3" />
+                        Hapus
+                      </button>
+                    )}
+                  </div>
+                  <div className="flex items-center gap-1.5">
+                    <button
+                      type="button"
+                      onClick={cancelEditingRoad}
+                      className="px-2.5 py-1 border border-[#E2E6E1] rounded-md text-[#475569] hover:text-[#0F172A]"
+                    >
+                      Batal
+                    </button>
+                    <button
+                      type="button"
+                      disabled={savingEditRoad || editRoadPoints.length < 2}
+                      onClick={() => void handleSaveEditedRoad()}
+                      className="px-3 py-1 bg-[#3D6B57] hover:bg-[#2F5444] disabled:opacity-50 text-white rounded-md font-medium inline-flex items-center gap-1"
+                    >
+                      <Check className="w-3.5 h-3.5" />
+                      {savingEditRoad ? 'Menyimpan...' : 'Simpan Jalan'}
+                    </button>
+                  </div>
+                </div>
+              )}
+              <p className="text-[11px] text-[#64748B]">
+                Seret titik biru untuk menggeser · Klik label jarak (+) untuk menyisipkan titik · Klik kanan titik untuk menghapus.
+              </p>
+            </div>
+          )}
+
+          {selectedLot && !editingLotId && !editingRoadId && !drawMode && !roadMode && (
             <div className="absolute bottom-4 left-4 right-4 sm:right-auto z-20 bg-white border border-[#E2E6E1] rounded-xl shadow-lg px-4 py-3 flex flex-wrap items-center gap-3">
               <div className="mr-1">
                 <p className="text-xs font-bold text-[#0F172A]">
@@ -2005,6 +2554,70 @@ export function AdminMapEditorTab({
                           ↓
                         </button>
                       </div>
+                      {ly.id === 'custom-roads-global' && canEditRoads && (
+                        <div className="pt-2 mt-1 border-t border-[#E2E6E1] space-y-1.5">
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="text-[11px] font-medium text-[#475569]">
+                              Ruas Jalan ({globalRoadSegments.length})
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => setShowGlobalRoadsList((v) => !v)}
+                              className="text-[11px] text-[#3D6B57] hover:underline"
+                            >
+                              {showGlobalRoadsList ? 'Sembunyikan' : 'Tampilkan'}
+                            </button>
+                          </div>
+                          {showGlobalRoadsList && (
+                            <div className="space-y-1.5">
+                              {globalRoadSegments.length > 3 && (
+                                <input
+                                  type="text"
+                                  value={roadListSearch}
+                                  onChange={(e) => setRoadListSearch(e.target.value)}
+                                  placeholder="Cari nama jalan..."
+                                  className="w-full px-2 py-1 text-[11px] border border-[#E2E6E1] rounded-md bg-[#F7F8F6] focus:outline-none focus:border-[#3D6B57]"
+                                />
+                              )}
+                              {filteredGlobalRoads.length === 0 ? (
+                                <p className="text-[11px] text-[#64748B]">Belum ada ruas jalan buatan admin.</p>
+                              ) : (
+                                <div className="max-h-36 overflow-y-auto divide-y divide-[#E2E6E1] border border-[#E2E6E1] rounded-lg bg-[#F7F8F6]/60">
+                                  {filteredGlobalRoads.map((seg) => {
+                                    const kindLabel =
+                                      ROAD_CLASS_OPTIONS.find((o) => o.value === seg.kind)?.label ?? seg.kind;
+                                    const active = seg.extId === editingRoadId;
+                                    return (
+                                      <div
+                                        key={seg.extId}
+                                        className={`px-2 py-1.5 flex items-center justify-between gap-2 ${
+                                          active ? 'bg-[#EAF1ED]' : ''
+                                        }`}
+                                      >
+                                        <div className="min-w-0">
+                                          <p className="text-[11px] font-medium text-[#0F172A] truncate">
+                                            {seg.name || 'Jalan tanpa nama'}
+                                          </p>
+                                          <p className="text-[10px] text-[#64748B] truncate font-mono tabular-nums">
+                                            {kindLabel} · {seg.coords.length} ttk · {formatDistanceM(seg.lengthMeters)}
+                                          </p>
+                                        </div>
+                                        <button
+                                          type="button"
+                                          onClick={() => startEditingRoad(seg, true)}
+                                          className="px-2 py-0.5 text-[10px] font-medium border border-[#E2E6E1] hover:border-[#3D6B57] bg-white rounded text-[#0F172A] shrink-0"
+                                        >
+                                          Edit
+                                        </button>
+                                      </div>
+                                    );
+                                  })}
+                                </div>
+                              )}
+                            </div>
+                          )}
+                        </div>
+                      )}
                     </div>
                   ))
                 )}

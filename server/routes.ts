@@ -1108,6 +1108,211 @@ export function registerApiRoutes(
     }
   });
 
+  app.get('/api/layers/road-segments', requireAuth, requireRole(['admin', 'sales']), async (_req, res) => {
+    if (!requireDb(_req, res)) return;
+    try {
+      const result = await getPool().query<{
+        ext_id: string;
+        name: string | null;
+        kind: string | null;
+        geojson: string;
+        length_m: number;
+      }>(
+        `SELECT ext_id,
+                name,
+                kind,
+                ST_AsGeoJSON(geom) AS geojson,
+                COALESCE(ROUND(ST_Length(geom::geography)::numeric, 1), 0)::float8 AS length_m
+         FROM map_features
+         WHERE layer_id = 'custom-roads-global'
+           AND category = 'road'
+         ORDER BY id DESC`,
+      );
+      const segments = result.rows
+        .map((row) => {
+          try {
+            const parsed = JSON.parse(row.geojson) as {
+              type?: string;
+              coordinates?: number[][] | number[][][];
+            };
+            const rawCoords =
+              parsed.type === 'LineString' && Array.isArray(parsed.coordinates)
+                ? (parsed.coordinates as number[][])
+                : parsed.type === 'MultiLineString' &&
+                    Array.isArray(parsed.coordinates) &&
+                    Array.isArray(parsed.coordinates[0])
+                  ? (parsed.coordinates[0] as number[][])
+                  : [];
+            const coords = rawCoords
+              .filter(
+                (pt) =>
+                  Array.isArray(pt) &&
+                  pt.length >= 2 &&
+                  Number.isFinite(Number(pt[0])) &&
+                  Number.isFinite(Number(pt[1])),
+              )
+              .map((pt) => ({
+                lng: Number(Number(pt[0]).toFixed(6)),
+                lat: Number(Number(pt[1]).toFixed(6)),
+              }));
+            if (coords.length < 2) return null;
+            return {
+              extId: String(row.ext_id),
+              name: row.name ? String(row.name) : '',
+              kind: row.kind ? String(row.kind) : 'residential',
+              coords,
+              lengthMeters: Number(row.length_m) || 0,
+            };
+          } catch {
+            return null;
+          }
+        })
+        .filter((item): item is NonNullable<typeof item> => item !== null);
+      res.json({ segments });
+    } catch (err) {
+      console.error('List road segments error:', err);
+      res.status(500).json({ error: 'Gagal memuat daftar ruas jalan global.' });
+    }
+  });
+
+  app.put('/api/layers/road-segment/:extId', requireAuth, requireRole(['admin']), async (req: AuthedRequest, res) => {
+    if (!requireDb(req, res)) return;
+    const extId = String(req.params.extId ?? '');
+    if (!isValidId(extId)) {
+      res.status(400).json({ error: 'ID ruas jalan tidak valid.' });
+      return;
+    }
+    const b = req.body ?? {};
+    const name = String(b.name ?? '').trim().slice(0, 100);
+    const kind = String(b.kind ?? 'residential').trim().toLowerCase();
+    const rawCoords = Array.isArray(b.coords) ? b.coords : [];
+    const coords = rawCoords
+      .filter(
+        (p: unknown): p is { lng: number; lat: number } =>
+          typeof p === 'object' &&
+          p !== null &&
+          Number.isFinite(Number((p as { lng?: unknown }).lng)) &&
+          Number.isFinite(Number((p as { lat?: unknown }).lat)) &&
+          Number((p as { lng?: unknown }).lng) >= -180 &&
+          Number((p as { lng?: unknown }).lng) <= 180 &&
+          Number((p as { lat?: unknown }).lat) >= -90 &&
+          Number((p as { lat?: unknown }).lat) <= 90,
+      )
+      .slice(0, 200)
+      .map((p: { lng: number; lat: number }) => ({
+        lng: Number(Number(p.lng).toFixed(6)),
+        lat: Number(Number(p.lat).toFixed(6)),
+      }));
+
+    if (!ALLOWED_ROAD_KINDS.has(kind)) {
+      res.status(400).json({ error: 'Jenis jalan tidak valid.' });
+      return;
+    }
+    if (coords.length < 2) {
+      res.status(400).json({ error: 'Jalan minimal memiliki 2 titik koordinat.' });
+      return;
+    }
+
+    const globalLayerId = 'custom-roads-global';
+    try {
+      const outcome = await withTransaction(async (client) => {
+        const geoJson = JSON.stringify({
+          type: 'LineString',
+          coordinates: coords.map((p: { lng: number; lat: number }) => [p.lng, p.lat]),
+        });
+        const updFeat = await client.query<{ ext_id: string; name: string | null; kind: string | null; length_m: number }>(
+          `UPDATE map_features
+           SET name = $1,
+               kind = $2,
+               geom = ST_SetSRID(ST_GeomFromGeoJSON($3), 4326)
+           WHERE layer_id = $4 AND ext_id = $5 AND category = 'road'
+           RETURNING ext_id,
+                     name,
+                     kind,
+                     COALESCE(ROUND(ST_Length(geom::geography)::numeric, 1), 0)::float8 AS length_m`,
+          [name, kind, geoJson, globalLayerId, extId],
+        );
+        if (!updFeat.rows[0]) {
+          return { status: 404 as const, error: 'Ruas jalan global tidak ditemukan.' };
+        }
+        const updLayer = await client.query(
+          `UPDATE custom_layers
+           SET updated_at = NOW()
+           WHERE id = $1
+           RETURNING *`,
+          [globalLayerId],
+        );
+        return {
+          status: 200 as const,
+          layer: updLayer.rows[0] ? mapLayerRow(updLayer.rows[0]) : null,
+          segment: {
+            extId: String(updFeat.rows[0].ext_id),
+            name: updFeat.rows[0].name ? String(updFeat.rows[0].name) : '',
+            kind: updFeat.rows[0].kind ? String(updFeat.rows[0].kind) : kind,
+            coords,
+            lengthMeters: Number(updFeat.rows[0].length_m) || 0,
+          },
+        };
+      });
+      if (outcome.status !== 200) {
+        res.status(outcome.status).json({ error: outcome.error });
+        return;
+      }
+      await bumpCatalogVersion();
+      await bumpGlobalMvtVersion();
+      res.json({ layer: outcome.layer, segment: outcome.segment });
+    } catch (err) {
+      console.error('Update road segment error:', err);
+      res.status(500).json({ error: 'Gagal memperbarui ruas jalan di PostGIS.' });
+    }
+  });
+
+  app.delete('/api/layers/road-segment/:extId', requireAuth, requireRole(['admin']), async (req: AuthedRequest, res) => {
+    if (!requireDb(req, res)) return;
+    const extId = String(req.params.extId ?? '');
+    if (!isValidId(extId)) {
+      res.status(400).json({ error: 'ID ruas jalan tidak valid.' });
+      return;
+    }
+    const globalLayerId = 'custom-roads-global';
+    try {
+      const outcome = await withTransaction(async (client) => {
+        const delRes = await client.query(
+          `DELETE FROM map_features
+           WHERE layer_id = $1 AND ext_id = $2 AND category = 'road'
+           RETURNING ext_id`,
+          [globalLayerId, extId],
+        );
+        if (!delRes.rows[0]) {
+          return { status: 404 as const, error: 'Ruas jalan global tidak ditemukan.' };
+        }
+        const updLayer = await client.query(
+          `UPDATE custom_layers
+           SET feature_count = (SELECT COUNT(*)::int FROM map_features WHERE layer_id = $1),
+               updated_at = NOW()
+           WHERE id = $1
+           RETURNING *`,
+          [globalLayerId],
+        );
+        return {
+          status: 200 as const,
+          layer: updLayer.rows[0] ? mapLayerRow(updLayer.rows[0]) : null,
+          extId,
+        };
+      });
+      if (outcome.status !== 200) {
+        res.status(outcome.status).json({ error: outcome.error });
+        return;
+      }
+      await bumpCatalogVersion();
+      await bumpGlobalMvtVersion();
+      res.json({ ok: true, layer: outcome.layer, extId: outcome.extId });
+    } catch (err) {
+      console.error('Delete road segment error:', err);
+      res.status(500).json({ error: 'Gagal menghapus ruas jalan global.' });
+    }
+  });
+
   // ---------------- Lots (Admin & Sales) ----------------
   app.put('/api/lots/:id', requireAuth, requireRole(['admin', 'sales']), async (req, res) => {
     if (!requireDb(req, res)) return;

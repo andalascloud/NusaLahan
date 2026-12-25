@@ -146,6 +146,14 @@ export interface CustomLayer {
   updatedAt?: unknown;
 }
 
+export interface EditableRoadSegment {
+  extId: string;
+  name: string;
+  kind: string;
+  coords: LngLatPoint[];
+  lengthMeters: number;
+}
+
 export interface KprSchemeSnapshot {
   rateMode: 'annuity' | 'flat' | 'tiered';
   dpPercent: number;

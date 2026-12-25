@@ -279,6 +279,46 @@ export async function addGlobalRoadSegmentApi(params: {
   });
 }
 
+export async function fetchGlobalRoadSegmentsApi(): Promise<
+  { extId: string; name: string; kind: string; coords: { lng: number; lat: number }[]; lengthMeters: number }[]
+> {
+  const res = await apiFetch<{
+    segments: {
+      extId: string;
+      name: string;
+      kind: string;
+      coords: { lng: number; lat: number }[];
+      lengthMeters: number;
+    }[];
+  }>('/api/layers/road-segments');
+  return res.segments ?? [];
+}
+
+export async function updateGlobalRoadSegmentApi(params: {
+  extId: string;
+  name: string;
+  kind: string;
+  coords: { lng: number; lat: number }[];
+}): Promise<{
+  layer: CustomLayer | null;
+  segment: { extId: string; name: string; kind: string; coords: { lng: number; lat: number }[]; lengthMeters: number };
+}> {
+  return apiFetch(`/api/layers/road-segment/${encodeURIComponent(params.extId)}`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      name: params.name,
+      kind: params.kind,
+      coords: params.coords,
+    }),
+  });
+}
+
+export async function deleteGlobalRoadSegmentApi(extId: string): Promise<{ layer: CustomLayer | null; extId: string }> {
+  return apiFetch(`/api/layers/road-segment/${encodeURIComponent(extId)}`, {
+    method: 'DELETE',
+  });
+}
+
 export interface ExternalLayerStatus {
   dbConfigured: boolean;
   dbConnected: boolean;
