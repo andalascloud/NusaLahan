@@ -18,12 +18,15 @@ import type {
   Lot,
   PaymentMethod,
   Project,
+  SitePage,
+  SitePageSlug,
   StoredMapFeature,
   TransactionStatus,
   TransactionType,
   UserProfile,
   UserRole,
 } from '../types/domain';
+import { DEFAULT_SITE_PAGES } from '../data/defaultSitePages';
 
 // Session token lives strictly in JS memory (never localStorage/sessionStorage).
 let authToken: string | null = null;
@@ -471,3 +474,32 @@ export async function verifyTransactionApi(
   );
   return res.transaction;
 }
+
+export async function fetchSitePagesApi(): Promise<SitePage[]> {
+  try {
+    const res = await fetch('/api/pages');
+    if (!res.ok) return DEFAULT_SITE_PAGES;
+    const data = (await res.json()) as { pages?: SitePage[] };
+    return Array.isArray(data.pages) && data.pages.length > 0 ? data.pages : DEFAULT_SITE_PAGES;
+  } catch {
+    return DEFAULT_SITE_PAGES;
+  }
+}
+
+export async function saveSitePageApi(params: {
+  slug: SitePageSlug;
+  title: string;
+  subtitle: string;
+  content: string;
+}): Promise<SitePage> {
+  const res = await apiFetch<{ page: SitePage }>(`/api/pages/${encodeURIComponent(params.slug)}`, {
+    method: 'PUT',
+    body: JSON.stringify({
+      title: params.title,
+      subtitle: params.subtitle,
+      content: params.content,
+    }),
+  });
+  return res.page;
+}
+

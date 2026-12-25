@@ -14,6 +14,7 @@ import {
   fetchAllUsersApi,
   fetchBookingsApi,
   fetchCatalogBundle,
+  fetchSitePagesApi,
   fetchTransactionsApi,
   importOsmPbfDirectApi,
   refreshDefaultOsmBrightLayersApi,
@@ -22,6 +23,7 @@ import {
   saveHouseTypeApi,
   saveLotApi,
   saveProjectApi,
+  saveSitePageApi,
   seedCatalogApi,
   signOutSession,
   updateBookingStatusApi,
@@ -31,6 +33,7 @@ import {
   verifyTransactionApi,
 } from './lib/api';
 import { INITIAL_CUSTOM_LAYERS } from './data/catalogSeed';
+import { DEFAULT_SITE_PAGES } from './data/defaultSitePages';
 import type {
   AppView,
   Booking,
@@ -44,6 +47,8 @@ import type {
   Lot,
   PaymentMethod,
   Project,
+  SitePage,
+  SitePageSlug,
   TransactionStatus,
   TransactionType,
   UserProfile,
@@ -55,6 +60,7 @@ import { BrochureView } from './components/BrochureView';
 import { KprSimulatorView } from './components/KprSimulatorView';
 import { MyBookingsView } from './components/MyBookingsView';
 import { AdminDashboardView } from './components/AdminDashboardView';
+import { InfoPageView } from './components/InfoPageView';
 import { BookingModal } from './components/BookingModal';
 import { AuthModal } from './components/AuthModal';
 import { GeoImportModal, type SaveLayerPayload } from './components/GeoImportModal';
@@ -74,6 +80,7 @@ function AppShell() {
   const [houseTypes, setHouseTypes] = useState<HouseType[]>([]);
   const [lots, setLots] = useState<Lot[]>([]);
   const [customLayers, setCustomLayers] = useState<CustomLayer[]>([]);
+  const [sitePages, setSitePages] = useState<SitePage[]>(DEFAULT_SITE_PAGES);
   const [isPersisted, setIsPersisted] = useState(false);
   const [mvtEnabled, setMvtEnabled] = useState(false);
   const [tileRevision, setTileRevision] = useState(1);
@@ -134,6 +141,7 @@ function AppShell() {
 
   useEffect(() => {
     void loadCatalog();
+    fetchSitePagesApi().then((loaded) => setSitePages(loaded));
   }, [loadCatalog]);
 
   // Load role-scoped bookings / transactions / users after login
@@ -821,13 +829,47 @@ function AppShell() {
     return created;
   };
 
+  const handleSaveSitePage = async (params: {
+    slug: SitePageSlug;
+    title: string;
+    subtitle: string;
+    content: string;
+  }): Promise<SitePage> => {
+    let saved: SitePage;
+    if (isPersisted && userProfile?.role === 'admin') {
+      saved = await saveSitePageApi(params);
+    } else {
+      saved = {
+        slug: params.slug,
+        title: params.title,
+        subtitle: params.subtitle,
+        content: params.content,
+        updatedBy: userProfile?.displayName || 'Administrator',
+        updatedAt: new Date().toISOString(),
+      };
+    }
+    setSitePages((prev) => prev.map((p) => (p.slug === saved.slug ? saved : p)));
+    showToast('success', `Halaman "${saved.title}" berhasil diperbarui.`);
+    return saved;
+  };
+
+  const canAccessDashboard = userProfile?.role === 'admin' || userProfile?.role === 'sales';
+
   const navItems: { id: AppView; label: string }[] = [
     { id: 'map', label: 'Peta Kavling' },
     { id: 'brochure', label: 'Brosur' },
     { id: 'kpr', label: 'Simulasi KPR' },
     { id: 'bookings', label: 'Pesanan' },
-    { id: 'admin', label: 'Dashboard' },
+    ...(canAccessDashboard ? [{ id: 'admin' as const, label: 'Dashboard' }] : []),
   ];
+
+  const infoNavItems: { id: SitePageSlug; label: string }[] = [
+    { id: 'about', label: 'Tentang Kami' },
+    { id: 'terms', label: 'Syarat & Ketentuan' },
+    { id: 'privacy', label: 'Kebijakan Privasi' },
+  ];
+
+  const isInfoView = view === 'about' || view === 'terms' || view === 'privacy';
 
   return (
     <div className="min-h-screen flex flex-col bg-[#F7F8F6] text-[#0F172A]">
@@ -906,28 +948,48 @@ function AppShell() {
 
       {mobileMenuOpen && (view !== 'map' || mobileHeaderVisible) && (
         <div
-          className={`no-print md:hidden bg-white border-b border-[#E2E6E1] px-4 py-3 flex flex-wrap gap-2 ${
+          className={`no-print md:hidden bg-white border-b border-[#E2E6E1] px-4 py-3 space-y-3 ${
             view === 'map' ? 'fixed inset-x-0 top-16 z-40 shadow-md' : ''
           }`}
         >
-          {navItems.map((item) => (
-            <button
-              key={item.id}
-              type="button"
-              onClick={() => {
-                setView(item.id);
-                setMobileMenuOpen(false);
-                if (item.id === 'map') {
+          <div className="flex flex-wrap gap-2">
+            {navItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setView(item.id);
+                  setMobileMenuOpen(false);
+                  if (item.id === 'map') {
+                    setMobileHeaderVisible(false);
+                  }
+                }}
+                className={`px-3 py-2 text-xs font-medium rounded-lg ${
+                  view === item.id ? 'bg-[#EAF1ED] text-[#244235]' : 'text-[#475569] hover:bg-[#F7F8F6]'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
+          <div className="pt-2.5 border-t border-[#E2E6E1] flex flex-wrap items-center gap-x-4 gap-y-2">
+            {infoNavItems.map((item) => (
+              <button
+                key={item.id}
+                type="button"
+                onClick={() => {
+                  setView(item.id);
+                  setMobileMenuOpen(false);
                   setMobileHeaderVisible(false);
-                }
-              }}
-              className={`px-3 py-2 text-xs font-medium rounded-lg ${
-                view === item.id ? 'bg-[#EAF1ED] text-[#244235]' : 'text-[#475569] hover:bg-[#F7F8F6]'
-              }`}
-            >
-              {item.label}
-            </button>
-          ))}
+                }}
+                className={`text-xs font-medium ${
+                  view === item.id ? 'text-[#244235] underline underline-offset-4' : 'text-[#64748B] hover:text-[#0F172A]'
+                }`}
+              >
+                {item.label}
+              </button>
+            ))}
+          </div>
         </div>
       )}
 
@@ -968,6 +1030,11 @@ function AppShell() {
                 if (!next) setMobileMenuOpen(false);
                 return next;
               });
+            }}
+            onOpenInfoPage={(slug) => {
+              setView(slug);
+              setMobileMenuOpen(false);
+              setMobileHeaderVisible(false);
             }}
           />
         ) : view === 'brochure' ? (
@@ -1010,6 +1077,52 @@ function AppShell() {
             onRequireLogin={handleRequireLogin}
             onUpdateBookingStatus={handleUpdateBookingStatus}
           />
+        ) : isInfoView ? (
+          <InfoPageView
+            slug={view}
+            pages={sitePages}
+            onSelectPage={(slug) => setView(slug)}
+            onBackToMap={() => setView('map')}
+          />
+        ) : !canAccessDashboard ? (
+          <LotMapView
+            projects={projects}
+            clusters={clusters}
+            houseTypes={houseTypes}
+            lots={lots}
+            customLayers={customLayers}
+            mvtEnabled={mvtEnabled}
+            tileRevision={tileRevision}
+            activeProjectId={activeProjectId}
+            onChangeProject={(id) => {
+              setActiveProjectId(id);
+              setSelectedLotId(null);
+            }}
+            selectedLotId={selectedLotId}
+            onSelectLot={setSelectedLotId}
+            onSimulateKpr={(lot) => {
+              setSelectedLotId(lot.id);
+              setView('kpr');
+            }}
+            onBookLot={(lot) => {
+              setAttachedKpr(null);
+              setBookingLot(lot);
+            }}
+            onToggleLayerVisibility={handleToggleLayerVisibility}
+            mobileHeaderVisible={mobileHeaderVisible}
+            onToggleMobileHeader={() => {
+              setMobileHeaderVisible((prev) => {
+                const next = !prev;
+                if (!next) setMobileMenuOpen(false);
+                return next;
+              });
+            }}
+            onOpenInfoPage={(slug) => {
+              setView(slug);
+              setMobileMenuOpen(false);
+              setMobileHeaderVisible(false);
+            }}
+          />
         ) : (
           <AdminDashboardView
             userProfile={userProfile}
@@ -1051,15 +1164,32 @@ function AppShell() {
             onRefreshDefaultLayers={handleRefreshDefaultLayers}
             pendingBounds={pendingBounds}
             onClearPendingBounds={() => setPendingBounds(null)}
+            sitePages={sitePages}
+            onSaveSitePage={handleSaveSitePage}
           />
         )}
       </main>
 
       {view !== 'map' && (
         <footer className="no-print border-t border-[#E2E6E1] bg-white px-4 lg:px-8 py-6 mt-12">
-          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-2 text-xs text-[#64748B]">
+          <div className="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-3 text-xs text-[#64748B]">
             <span>© 2026 NusaLahan. Platform properti multi-proyek berbasis PostGIS & peta vektor.</span>
-            <span>Bogor · Bandung · Yogyakarta · Padang</span>
+            <nav aria-label="Tautan informasi dan kebijakan" className="flex flex-wrap items-center justify-center gap-x-3 gap-y-1">
+              {infoNavItems.map((item, idx) => (
+                <span key={item.id} className="inline-flex items-center gap-3">
+                  {idx > 0 && <span aria-hidden="true" className="text-[#CBD5CB]">·</span>}
+                  <button
+                    type="button"
+                    onClick={() => setView(item.id)}
+                    className={`hover:text-[#0F172A] transition-colors whitespace-nowrap cursor-pointer ${
+                      view === item.id ? 'text-[#0F172A] font-medium underline underline-offset-4' : ''
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                </span>
+              ))}
+            </nav>
           </div>
         </footer>
       )}

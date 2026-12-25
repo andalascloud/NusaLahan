@@ -32,12 +32,15 @@ import type {
   LotOrientation,
   LotStatus,
   Project,
+  SitePage,
+  SitePageSlug,
   TransactionStatus,
   TransactionType,
   UserProfile,
   UserRole,
 } from '../types/domain';
 import { AdminMapEditorTab } from './AdminMapEditorTab';
+import { AdminSitePagesTab } from './AdminSitePagesTab';
 import { AdminUsersTab } from './AdminUsersTab';
 import { HouseTypesTab } from './HouseTypesTab';
 import { PolygonVertexEditor } from './PolygonVertexEditor';
@@ -54,7 +57,7 @@ import {
   TX_TYPE_LABEL,
 } from '../lib/formatters';
 
-type AdminTab = 'analytics' | 'map_editor' | 'house_types' | 'inventory' | 'finance' | 'projects' | 'users';
+type AdminTab = 'analytics' | 'map_editor' | 'house_types' | 'inventory' | 'finance' | 'projects' | 'users' | 'site_pages';
 
 interface AdminDashboardViewProps {
   userProfile: UserProfile | null;
@@ -123,6 +126,13 @@ interface AdminDashboardViewProps {
   tileRevision?: number;
   pendingBounds?: number[] | null;
   onClearPendingBounds?: () => void;
+  sitePages?: SitePage[];
+  onSaveSitePage?: (params: {
+    slug: SitePageSlug;
+    title: string;
+    subtitle: string;
+    content: string;
+  }) => Promise<SitePage>;
 }
 
 const ORIENTATIONS: LotOrientation[] = [
@@ -176,6 +186,8 @@ export function AdminDashboardView({
   tileRevision = 0,
   pendingBounds,
   onClearPendingBounds,
+  sitePages = [],
+  onSaveSitePage,
 }: AdminDashboardViewProps) {
   const [activeTab, setActiveTab] = useState<AdminTab>('analytics');
   const [editorFocusLotId, setEditorFocusLotId] = useState<string | null>(null);
@@ -543,6 +555,7 @@ export function AdminDashboardView({
               ? [
                   { id: 'projects', label: 'Proyek & Cluster' },
                   { id: 'users', label: 'Pengguna & Peran' },
+                  { id: 'site_pages', label: 'Halaman Situs' },
                 ]
               : []),
           ] as { id: AdminTab; label: string }[]
@@ -1236,6 +1249,11 @@ export function AdminDashboardView({
           onUpdateUserRole={onUpdateUserRole}
           onCreateUser={onCreateUser}
         />
+      )}
+
+      {/* TAB 6: SITE PAGES CMS (Admin Only) */}
+      {activeTab === 'site_pages' && isAdmin && onSaveSitePage && (
+        <AdminSitePagesTab pages={sitePages} onSavePage={onSaveSitePage} />
       )}
 
       {/* MODAL: Add / Edit Lot */}

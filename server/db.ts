@@ -7,6 +7,7 @@ import {
   INITIAL_LOTS,
   INITIAL_PROJECTS,
 } from '../src/data/catalogSeed';
+import { DEFAULT_SITE_PAGES } from '../src/data/defaultSitePages';
 import type { LngLatPoint, StoredMapFeature } from '../src/types/domain';
 import { hashPassword } from './auth';
 
@@ -352,6 +353,15 @@ CREATE TABLE IF NOT EXISTS financial_transactions (
 );
 CREATE INDEX IF NOT EXISTS idx_tx_buyer ON financial_transactions(buyer_uid);
 CREATE INDEX IF NOT EXISTS idx_tx_booking ON financial_transactions(booking_id);
+
+CREATE TABLE IF NOT EXISTS site_pages (
+  slug TEXT PRIMARY KEY CHECK (slug IN ('about', 'terms', 'privacy')),
+  title TEXT NOT NULL,
+  subtitle TEXT,
+  content TEXT NOT NULL,
+  updated_by TEXT,
+  updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
 `;
 
 export async function seedDefaultCatalog(client: pg.PoolClient, adminUid = 'system'): Promise<void> {
@@ -595,6 +605,15 @@ export async function initDatabase(): Promise<void> {
     const projCount = await client.query<{ cnt: string }>('SELECT COUNT(*)::text AS cnt FROM projects');
     if (Number(projCount.rows[0]?.cnt ?? '0') === 0) {
       await seedDefaultCatalog(client, 'system');
+    }
+
+    for (const pgItem of DEFAULT_SITE_PAGES) {
+      await client.query(
+        `INSERT INTO site_pages (slug, title, subtitle, content, updated_by)
+         VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (slug) DO NOTHING`,
+        [pgItem.slug, pgItem.title, pgItem.subtitle ?? '', pgItem.content, pgItem.updatedBy ?? 'Tim NusaLahan'],
+      );
     }
 
     const envAdminEmail = process.env.ADMIN_EMAIL?.trim().toLowerCase();

@@ -43,10 +43,13 @@ import type {
   HouseType,
   Lot,
   Project,
+  SitePage,
+  SitePageSlug,
   StoredMapFeature,
   UserProfile,
   UserRole,
 } from '../src/types/domain';
+import { DEFAULT_SITE_PAGES } from '../src/data/defaultSitePages';
 import { OSM_BRIGHT_CATEGORY_META, sanitizeId } from '../src/lib/formatters';
 
 const SAFE_ID_RE = /^[a-zA-Z0-9_-]{1,64}$/;
@@ -667,6 +670,110 @@ export function registerApiRoutes(
     } catch (err) {
       console.error('Catalog error:', err);
       res.status(500).json({ error: 'Gagal memuat katalog dari PostgreSQL.' });
+    }
+  });
+
+  // ---------------- Public Site Pages (CMS: About / Terms / Privacy) ----------------
+  const ALLOWED_PAGE_SLUGS = new Set<SitePageSlug>(['about', 'terms', 'privacy']);
+
+  app.get('/api/pages', async (_req, res) => {
+    if (!(await isDbHealthy())) {
+      res.json({ pages: DEFAULT_SITE_PAGES, isPersisted: false });
+      return;
+    }
+    try {
+      const result = await getPool().query<{
+        slug: SitePageSlug;
+        title: string;
+        subtitle: string | null;
+        content: string;
+        updated_by: string | null;
+        updated_at: Date | string;
+      }>(
+        `SELECT slug, title, subtitle, content, updated_by, updated_at
+         FROM site_pages
+         ORDER BY CASE slug WHEN 'about' THEN 1 WHEN 'terms' THEN 2 ELSE 3 END ASC`,
+      );
+      const bySlug = new Map<SitePageSlug, SitePage>();
+      for (const fallback of DEFAULT_SITE_PAGES) {
+        bySlug.set(fallback.slug, fallback);
+      }
+      for (const r of result.rows) {
+        if (ALLOWED_PAGE_SLUGS.has(r.slug)) {
+          bySlug.set(r.slug, {
+            slug: r.slug,
+            title: String(r.title),
+            subtitle: r.subtitle ? String(r.subtitle) : '',
+            content: String(r.content),
+            updatedBy: r.updated_by ? String(r.updated_by) : null,
+            updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : undefined,
+          });
+        }
+      }
+      res.json({
+        pages: ['about', 'terms', 'privacy'].map((s) => bySlug.get(s as SitePageSlug)!),
+        isPersisted: true,
+      });
+    } catch (err) {
+      console.error('List site pages error:', err);
+      res.status(500).json({ error: 'Gagal memuat halaman informasi situs.' });
+    }
+  });
+
+  app.put('/api/pages/:slug', requireAuth, requireRole(['admin']), async (req: AuthedRequest, res) => {
+    if (!requireDb(req, res)) return;
+    const slug = String(req.params.slug ?? '').trim() as SitePageSlug;
+    if (!ALLOWED_PAGE_SLUGS.has(slug)) {
+      res.status(400).json({ error: 'Slug halaman tidak valid.' });
+      return;
+    }
+    const b = req.body ?? {};
+    const title = String(b.title ?? '').trim().slice(0, 120);
+    const subtitle = String(b.subtitle ?? '').trim().slice(0, 280);
+    const content = String(b.content ?? '').trim().slice(0, 25000);
+    if (!title) {
+      res.status(400).json({ error: 'Judul halaman wajib diisi.' });
+      return;
+    }
+    if (!content) {
+      res.status(400).json({ error: 'Isi halaman tidak boleh kosong.' });
+      return;
+    }
+    try {
+      const updatedBy = (req.user?.displayName || req.user?.email || 'Administrator').slice(0, 120);
+      const result = await getPool().query<{
+        slug: SitePageSlug;
+        title: string;
+        subtitle: string | null;
+        content: string;
+        updated_by: string | null;
+        updated_at: Date | string;
+      }>(
+        `INSERT INTO site_pages (slug, title, subtitle, content, updated_by, updated_at)
+         VALUES ($1, $2, $3, $4, $5, NOW())
+         ON CONFLICT (slug) DO UPDATE SET
+           title = EXCLUDED.title,
+           subtitle = EXCLUDED.subtitle,
+           content = EXCLUDED.content,
+           updated_by = EXCLUDED.updated_by,
+           updated_at = NOW()
+         RETURNING slug, title, subtitle, content, updated_by, updated_at`,
+        [slug, title, subtitle, content, updatedBy],
+      );
+      const r = result.rows[0];
+      res.json({
+        page: {
+          slug: r.slug,
+          title: String(r.title),
+          subtitle: r.subtitle ? String(r.subtitle) : '',
+          content: String(r.content),
+          updatedBy: r.updated_by ? String(r.updated_by) : null,
+          updatedAt: r.updated_at ? new Date(r.updated_at).toISOString() : new Date().toISOString(),
+        },
+      });
+    } catch (err) {
+      console.error('Update site page error:', err);
+      res.status(500).json({ error: 'Gagal menyimpan pembaruan halaman situs.' });
     }
   });
 

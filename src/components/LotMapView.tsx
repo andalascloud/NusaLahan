@@ -25,6 +25,7 @@ import type {
   Lot,
   LotStatus,
   Project,
+  SitePageSlug,
 } from '../types/domain';
 import {
   ensureClosedRing,
@@ -66,6 +67,7 @@ interface LotMapViewProps {
   tileRevision?: number;
   mobileHeaderVisible?: boolean;
   onToggleMobileHeader?: () => void;
+  onOpenInfoPage?: (slug: SitePageSlug) => void;
 }
 
 interface LocationState {
@@ -92,6 +94,7 @@ export function LotMapView({
   tileRevision = 0,
   mobileHeaderVisible = false,
   onToggleMobileHeader,
+  onOpenInfoPage,
 }: LotMapViewProps) {
   const mapContainerRef = useRef<HTMLDivElement | null>(null);
   const mapRef = useRef<maplibregl.Map | null>(null);
@@ -1075,8 +1078,8 @@ export function LotMapView({
         </div>
       </div>
 
-      {/* Bottom-Right Active Location Reference & Local OSM Bright Credit */}
-      <div className="hidden sm:flex items-center gap-2 absolute bottom-3 right-14 z-10 px-2.5 py-1 bg-white/90 border border-[#E2E6E1] rounded-md text-[10px] text-[#475569] font-mono">
+      {/* Bottom-Right Active Location Reference & Quick Info Links */}
+      <div className="hidden sm:flex items-center gap-2 absolute bottom-3 right-14 z-10 px-2.5 py-1 bg-white/92 backdrop-blur border border-[#E2E6E1] rounded-md text-[10px] text-[#475569] font-mono">
         <span>{visitorLocation.source === 'geolocation' ? 'GPS:' : 'Fallback:'} {visitorLocation.lat.toFixed(6)}, {visitorLocation.lng.toFixed(6)}</span>
         <span className="text-[#CBD5CB]">·</span>
         <span className="font-sans">
@@ -1088,6 +1091,36 @@ export function LotMapView({
               ? 'OSM Bright Lokal'
               : 'Siteplan Grid'}
         </span>
+        {onOpenInfoPage && (
+          <>
+            <span className="text-[#CBD5CB]">·</span>
+            <div className="font-sans flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => onOpenInfoPage('about')}
+                className="hover:text-[#0F172A] hover:underline whitespace-nowrap"
+              >
+                Tentang
+              </button>
+              <span className="text-[#CBD5CB]">·</span>
+              <button
+                type="button"
+                onClick={() => onOpenInfoPage('terms')}
+                className="hover:text-[#0F172A] hover:underline whitespace-nowrap"
+              >
+                Syarat
+              </button>
+              <span className="text-[#CBD5CB]">·</span>
+              <button
+                type="button"
+                onClick={() => onOpenInfoPage('privacy')}
+                className="hover:text-[#0F172A] hover:underline whitespace-nowrap"
+              >
+                Privasi
+              </button>
+            </div>
+          </>
+        )}
       </div>
     </section>
   );

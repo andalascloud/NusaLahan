@@ -208,4 +208,15 @@ export interface FinancialTransaction {
   updatedAt?: unknown;
 }
 
-export type AppView = 'map' | 'brochure' | 'kpr' | 'bookings' | 'admin';
+export type SitePageSlug = 'about' | 'terms' | 'privacy';
+
+export interface SitePage {
+  slug: SitePageSlug;
+  title: string;
+  subtitle: string;
+  content: string;
+  updatedBy?: string | null;
+  updatedAt?: string;
+}
+
+export type AppView = 'map' | 'brochure' | 'kpr' | 'bookings' | 'admin' | SitePageSlug;
